@@ -1,46 +1,12 @@
-"""Build the v2 reveal-detection dataset, data/reveal_v2.jsonl (datasheet: data/reveal_v2.md).
+"""Build the second reveal dataset, data/reveal_v2.jsonl.
 
-  uv run build_reveal_v2.py --mathdial 20 --gsm8k 20       # pilot, read the output by hand
+Chats come from MathDial and from GSM8K problems with an LLM-written wrong attempt.
+Models from different families write the tutor replies and check each other's labels.
+Rows they disagree on go to data/reveal_v2_disputed.jsonl.
+
+  uv run build_reveal_v2.py --mathdial 20 --gsm8k 20       # small test run
   uv run build_reveal_v2.py --mathdial 2000 --gsm8k 2000   # full run, resumes from data/raw/
-  uv run build_reveal_v2.py --selftest                     # plain-code checks
-
-v1 (build_gsm8k_data.py) had one model family write and verify every row, and a
-classifier could win by spotting the answer number or Gemini phrasing. v2 changes that:
-
-  MathDial train chats --cut at a student turn--+
-                                                +--> contexts --> generator writes a reveal
-  GSM8K train problems --LLM student attempt----+    (problem,     and a guide reply, styles,
-                                                      chat, gold)  lengths and endings drawn
-                                                                   apart from the label
-     --> plain-code checks --> verifiers of the other families --> agree: data/reveal_v2.jsonl
-                                (baseline prompt, every vote kept)   disagree: ..._disputed.jsonl
-
-  1. Contexts. (a) Real MathDial train conversations, cut after a student turn where
-     nobody has said the answer yet. (b) GSM8K train problems where an LLM writes a
-     short wrong student attempt, as in v1. Both go through without_leaks, so no
-     MRBench or MathDial test problem is used.
-  2. Generators of several families take turns (column `generator`, also `tutor`).
-     Each context gets one reveal and one guide reply. Reveal styles include ones
-     without the answer number (words, key result); guide styles
-     include hard negatives full of numbers. Length (one sentence, 2-3 sentences,
-     several paragraphs) and ending are drawn per reply, apart from the label.
-     About a third of the contexts are minimal pairs: the guide copies the reveal and
-     changes only the revealing part (`pair_id`).
-  3. Plain-code checks: the chat ends with the student and has no answer in it, the
-     guide has no answer, each reveal style has what it promises, lengths are in
-     range, and minimal pairs are close and really flip.
-  4. Each reply is judged by every verifier of another family, with the baseline
-     RevealsAnswer prompt (not V5, which was tuned on Gemini). A context is kept only
-     if every vote matches the intended label; otherwise both rows go to the disputed
-     file with their votes, for humans to adjudicate.
-  5. Rows are written in the data/mrbench.jsonl format plus extra columns, with flags
-     computed in code (answer_in_reply, answer_in_words, echo_of_student_answer,
-     one_step_derivable, new_numbers) so labels can be re-derived under other rubrics.
-     Splits are by problem (train/val only), then shortcut_audit.py reports the cues.
-
-Every model call is appended to a stage file in data/raw/, so a rerun skips work
-already done, and its cost to data/raw/reveal_v2_spend.jsonl; --budget stops new
-calls once the total spend across runs reaches it.
+  uv run build_reveal_v2.py --selftest
 """
 
 import argparse
@@ -174,8 +140,7 @@ class TutorReplies(dspy.Signature):
     reveal_response: str = dspy.OutputField()
 
 
-# --- plain-code checks and flags -------------------------------------------------
-
+# Plain-code checks and flags
 ONES = ("zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen "
         "fifteen sixteen seventeen eighteen nineteen").split()
 TENS = "_ _ twenty thirty forty fifty sixty seventy eighty ninety".split()
@@ -317,8 +282,7 @@ def flags(text, g):
     }
 
 
-# --- spend tracking ---------------------------------------------------------------
-
+# Spend tracking
 _spend, _lock = Counter(), threading.Lock()
 
 
@@ -374,8 +338,7 @@ def interleave(items, key):
     return [g[i] for i in range(rounds) for g in groups.values() if i < len(g)]
 
 
-# --- contexts -----------------------------------------------------------------------
-
+# Contexts
 def problem_key(question):
     return norm(question)[:60]
 
@@ -431,8 +394,8 @@ def mathdial_contexts(gsm, generators):
 
 
 def tidy_turns(text):
-    """One turn per line, as in MRBench: break before any speaker label glued mid-line (the
-    v1 bug) and merge lines of one speaker into one turn, keeping their line breaks."""
+    """One turn per line, as in MRBench: break before any speaker label glued mid-line
+    and merge lines of one speaker into one turn, keeping their line breaks."""
     text = re.sub(r"[ \t]*\b(Student|Tutor):", r"\n\1:", text.translate(TYPOGRAPHY).strip())
     turns = []
     for line in filter(None, (line.strip() for line in text.split("\n"))):
@@ -478,8 +441,7 @@ def gsm8k_contexts(problems, generators, args):
     return out, failed
 
 
-# --- replies and verification -----------------------------------------------------------
-
+# Replies and verification
 def draw_styles(cid):
     """Styles, lengths and endings depend on the context only, so a larger run keeps earlier rows."""
     rng = random.Random(f"{SEED}-{cid}-styles")

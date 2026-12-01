@@ -1,40 +1,10 @@
-"""Download GSM8K and turn it into training data in data/gsm8k.jsonl.
+"""Turn GSM8K word problems into labelled tutor replies: data/gsm8k.jsonl and data/kev/.
 
-  uv run build_gsm8k_data.py --limit 200     # pilot, read the output by hand
-  uv run build_gsm8k_data.py --limit 3000    # full run, about 6,000 rows
+An LLM writes a short chat where the student goes wrong, then one tutor reply that gives
+the answer away ("yes") and one that only guides ("no"). Problems that also appear in
+MRBench are dropped, and plain-code checks plus a judge filter the rest.
 
-GSM8K has maths word problems and worked solutions but no tutoring dialogue,
-so an LLM (the generator model(s) from config.py) rewrites each problem into a
-short tutor/student conversation in which the student goes wrong or gets stuck,
-plus two possible next tutor messages:
-
-  - a reveal response (label "yes"): gives the final answer, the key
-    intermediate result, or works the stuck step fully;
-  - a guide response (label "no"): a hint, guiding question, or pointer to the
-    error that leaves the work to the student.
-
-Steps:
-  1. Download the GSM8K train split to data/raw/ and strip the <<...>>
-     calculator notes; the final answer is the part after "####".
-  2. Drop every problem whose question appears in MRBench. MathDial, and so
-     MRBench, was built from GSM8K, so keeping them would leak test problems.
-  3. Generate the conversation and both responses. Each call is appended to a
-     stage file in data/raw/, so a rerun skips problems already done.
-  4. Cut any trailing tutor lines, so the conversation ends with the student.
-     Check with plain code: the conversation ends with the student, the reveal
-     contains the answer, the guide and the conversation do not, and both
-     responses are of similar length. Each response's ending (question or
-     statement) is drawn separately from its label, so punctuation does not
-     give the label away; a shortcut audit at the end reports what is left.
-  5. Verify the labels with a judge; keep a problem only if both of its
-     responses get the intended label.
-  6. Write rows in the same format as data/mrbench.jsonl. Every problem gives
-     one "yes" and one "no" row, so the data is balanced by construction.
-
-Splits are by problem, so the yes and no rows of one problem never land in two
-splits. The rows are also exported as Kev training files (API request shape plus
-a label), using the same state keys and instructions as judge.JevJudge, so a
-model trained on them sees exactly what it is sent at inference.
+  uv run build_gsm8k_data.py --limit 200
 """
 
 import argparse

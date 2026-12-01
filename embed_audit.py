@@ -1,15 +1,10 @@
-"""Embedding audit for reveal data: does the tutor reply cluster by things that should not matter?
+"""Check whether reply embeddings group by label, or by things that should not matter
+such as the model that wrote the reply.
 
   uv sync --extra embed
-  uv run embed_audit.py --model minilm                       # one embedder (see config.EMBEDDERS)
-  uv run embed_audit.py --model gemini-embedding-001 & uv run embed_audit.py --model minilm & wait
-  uv run embed_audit.py --table                              # markdown table from results/embed-audit/*.json
+  uv run embed_audit.py --model minilm      # one embedder from config.EMBEDDERS
+  uv run embed_audit.py --table             # summary table from results/embed-audit/*.json
   uv run embed_audit.py --selftest
-
-Embeds `response` of reveal_v2, the v1 gsm8k file and MRBench (cached in runs/embed/, git-ignored) and runs
-linear probes (logistic regression, grouped CV by problem), label transfer to MRBench, silhouette,
-domain gap, minimal-pair distances and 2D plots. MRBench is only ever an evaluation target.
-Words-only counterpart: shortcut_audit.py.
 """
 
 import argparse
@@ -32,8 +27,7 @@ def load(path):
     return [json.loads(line) for line in open(path)]
 
 
-# ---------- embedding ----------
-
+# Embedding
 def key(text):
     return hashlib.sha1(text.encode()).hexdigest()
 
@@ -74,8 +68,7 @@ def embed_texts(name, texts):
     return np.stack([cache[key(t)] for t in texts]).astype(np.float32), tokens
 
 
-# ---------- metrics ----------
-
+# Metrics
 def probe_cv(X, y, groups, folds=5):
     """Out-of-fold AUC of a logistic-regression probe, folds grouped so no group is in train and test."""
     from sklearn.linear_model import LogisticRegression
@@ -136,8 +129,7 @@ def pair_cosines(rows, X, seed=0):
     return out
 
 
-# ---------- audit ----------
-
+# Audit
 def audit(name, plots=True):
     v2, v1, mrb = load(V2), load(V1), load(MRB)
     texts = [r["response"] for r in v2 + v1 + mrb]

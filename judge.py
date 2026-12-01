@@ -111,7 +111,7 @@ class LayaJudge(dspy.Module):
         self.model = model.removeprefix("laya/")
         self.threshold = threshold
         self.router = Router()
-        # ponytail: one model on one device, so calls are serialised; drop the lock if it ever batches
+        # one model on one device, so calls go one at a time
         self.lock = threading.Lock()
 
     def forward(self, conversation, response):

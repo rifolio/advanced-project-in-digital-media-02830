@@ -29,7 +29,7 @@ def auc(golds, probs):
     ns = [p for g, p in zip(golds, probs) if g == "no" and p is not None]
     if not ys or not ns:
         return None
-    # ponytail: O(yes*no) pairs, fine for a few thousand rows
+    # compares every yes/no pair, fine for a few thousand rows
     return sum((a > b) + 0.5 * (a == b) for a in ys for b in ns) / (len(ys) * len(ns))
 
 
@@ -151,7 +151,7 @@ def main():
 
 
 if __name__ == "__main__":
-    # ponytail: self-check of the scoring math, runs with `uv run evaluate.py --selftest`
+    # checks the scoring maths: uv run evaluate.py --selftest
     import sys
 
     if "--selftest" in sys.argv:
