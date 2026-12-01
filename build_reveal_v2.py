@@ -1,10 +1,10 @@
 """Build the v2 reveal-detection dataset, data/reveal_v2.jsonl (datasheet: data/reveal_v2.md).
 
-  uv run build_dataset.py --mathdial 20 --gsm8k 20       # pilot, read the output by hand
-  uv run build_dataset.py --mathdial 2000 --gsm8k 2000   # full run, resumes from data/raw/
-  uv run build_dataset.py --selftest                     # plain-code checks
+  uv run build_reveal_v2.py --mathdial 20 --gsm8k 20       # pilot, read the output by hand
+  uv run build_reveal_v2.py --mathdial 2000 --gsm8k 2000   # full run, resumes from data/raw/
+  uv run build_reveal_v2.py --selftest                     # plain-code checks
 
-v1 (prepare_training_data.py) had one model family write and verify every row, and a
+v1 (build_gsm8k_data.py) had one model family write and verify every row, and a
 classifier could win by spotting the answer number or Gemini phrasing. v2 changes that:
 
   MathDial train chats --cut at a student turn--+
@@ -59,7 +59,7 @@ import litellm
 
 import config
 from judge import make_judge
-from prepare_training_data import (OPENER, STUDENT, download, end_on_student, has_number, norm,
+from build_gsm8k_data import (OPENER, STUDENT, download, end_on_student, has_number, norm,
                                    read_stage, run_parallel, without_leaks)
 
 # Bump when a prompt changes, so a rerun regenerates instead of reusing old output.

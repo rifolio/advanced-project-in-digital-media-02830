@@ -22,7 +22,7 @@ JUDGES = {
     "gemini-4-argon": {"model": "gemini/gemini-4-argon"},
     # groq/openai/gpt-oss-safeguard-20b or openrouter/openai/gpt-oss-safeguard-20b
     "gpt-oss": {"model": os.getenv("GPT_OSS_MODEL"), "needs": "GPT_OSS_MODEL"},
-    # needs OPENROUTER_API_KEY; a reasoning model, generator and verifier in build_dataset.py
+    # needs OPENROUTER_API_KEY; a reasoning model, generator and verifier in build_reveal_v2.py
     "gpt-oss-120b": {"model": "openrouter/openai/gpt-oss-120b"},
     # self-hosted OpenAI-compatible server on the DTU GPU, e.g. hosted_vllm/<model>
     "dtu": {
@@ -62,7 +62,7 @@ EMBED_DIMS = 768  # Gemini output size (Matryoshka cut from 3072), keeps the cac
 
 JUDGE_MODEL = os.getenv("JUDGE_MODEL", "gemini")
 REFLECTION_MODEL = os.getenv("REFLECTION_MODEL", "gemini/gemini-3.8-flash")
-# Models that write synthetic training data (prepare_training_data.py), comma-separated.
+# Models that write synthetic training data (build_gsm8k_data.py), comma-separated.
 GENERATOR_MODELS = os.getenv("GENERATOR_MODEL", "gemini").split(",")
 NUM_THREADS = int(os.getenv("NUM_THREADS", "4"))
 # Retries with exponential backoff on 429 / transient errors (handled by LiteLLM).

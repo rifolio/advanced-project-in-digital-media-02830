@@ -3,7 +3,7 @@
 Every judge we could run, on the same 300 rows used for the V5 benchmark
 (`--split test --limit 300`, 49 yes / 251 no), with the dspy cache off
 (`CACHE=false`, the default), so latencies are real calls. Run 2026-10-29/30.
-Raw rows are in [`results.jsonl`](./results.jsonl), the same format as
+Raw rows are in [`results.jsonl`](../results/baselines-300/results.jsonl), the same format as
 `runs/results.jsonl`. V5 is `results/v5/program.json` (for Jev
 `results/jev-v5/program.json`), which GEPA tuned on Gemini flash-lite.
 

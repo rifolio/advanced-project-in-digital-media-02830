@@ -2,7 +2,7 @@
 
 `data/reveal_v2.jsonl` holds 5,858 tutor replies, each labelled `yes` (the
 reply reveals the solution) or `no` (it guides without revealing). It is
-built by `build_dataset.py` and checked by `shortcut_audit.py`. It is for
+built by `build_reveal_v2.py` and checked by `shortcut_audit.py`. It is for
 training and validating judges and prompts. It is not a test set: MRBench
 stays the test set.
 
@@ -33,7 +33,7 @@ MathDial train chats (real)        GSM8K train problems
   problems with a student attempt written by an LLM
   (`context_source=gsm8k_synthetic`). The attempt model is always a different
   family from the reply model. Both sources pass `without_leaks` from
-  `prepare_training_data.py`, so no MRBench problem and no MathDial test
+  `build_gsm8k_data.py`, so no MRBench problem and no MathDial test
   problem is used. GSM8K problems that are also MathDial train chats are
   skipped.
 - Replies. Each context gets one `no` and one `yes` reply from the same model,
@@ -237,8 +237,8 @@ row's votes did not match its label).
 ## Reproduce
 
 ```bash
-uv run build_dataset.py --selftest
-uv run build_dataset.py --mathdial 2701 --gsm8k 2300 --threads 32 --budget 10.0
+uv run build_reveal_v2.py --selftest
+uv run build_reveal_v2.py --mathdial 2701 --gsm8k 2300 --threads 32 --budget 10.0
 uv run shortcut_audit.py data/gsm8k.jsonl data/reveal_v2.jsonl
 uv run evaluate.py --data data/reveal_v2.jsonl --split val --limit 300 --model gemini-3.5-flash
 ```

@@ -20,7 +20,7 @@ import re
 from collections import Counter
 
 from evaluate import scores
-from prepare_training_data import has_number
+from build_gsm8k_data import has_number
 
 MRBENCH = "data/mrbench.jsonl"
 

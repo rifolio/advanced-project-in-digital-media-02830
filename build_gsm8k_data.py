@@ -1,7 +1,7 @@
 """Download GSM8K and turn it into training data in data/gsm8k.jsonl.
 
-  uv run prepare_training_data.py --limit 200     # pilot, read the output by hand
-  uv run prepare_training_data.py --limit 3000    # full run, about 6,000 rows
+  uv run build_gsm8k_data.py --limit 200     # pilot, read the output by hand
+  uv run build_gsm8k_data.py --limit 3000    # full run, about 6,000 rows
 
 GSM8K has maths word problems and worked solutions but no tutoring dialogue,
 so an LLM (the generator model(s) from config.py) rewrites each problem into a

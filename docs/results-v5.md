@@ -2,7 +2,7 @@
 
 This directory contains the selected V5 DSPy judge program:
 
-- [`program.json`](./program.json) — optimized judge prompt and configuration.
+- [`program.json`](../results/v5/program.json) — optimized judge prompt and configuration.
 
 ## Benchmark
 
@@ -47,9 +47,9 @@ Therefore, it is not evaluated with the MRBench accuracy command above.
 Instead, the first 30 MathDial test conversations were manually inspected,
 and 24 unambiguous teacher interventions were selected:
 
-- [`mathdial-v6-review-results.jsonl`](../mathdial-v6-review-results.jsonl)
+- [`mathdial-v6-review-results.jsonl`](../results/mathdial-v6-review-results.jsonl)
   — reviewed labels and V6 predictions.
-- [`data/MathDial/test.jsonl`](../../data/MathDial/test.jsonl)
+- [`data/MathDial/test.jsonl`](../data/MathDial/test.jsonl)
   — original conversations referenced by `row` and `teacher_turn`.
 
 The review policy was:
