@@ -1,4 +1,5 @@
 import json
+import csv
 from pathlib import Path
 
 import matplotlib.pyplot as plt
@@ -10,6 +11,8 @@ TRAINING = ROOT / "mine-v2" / "training_metrics.json"
 MINE_REPORT = ROOT / "mine-v2-eval-3" / "report.json"
 BASELINE_REPORT = ROOT / "baseline-eval-3" / "report.json"
 OUTPUT = ROOT / "training_vs_baseline.png"
+LOSS = ROOT / "loss.csv"
+LOSS_OUTPUT = ROOT / "training_loss.png"
 
 
 def load_json(path: Path) -> dict:
@@ -26,7 +29,120 @@ def rolling_median(values: list[float], window: int = 31) -> np.ndarray:
     )
 
 
+def rolling_mean(values: list[float], window: int = 11) -> np.ndarray:
+    result = np.empty(len(values))
+    for index in range(len(values)):
+        start = max(0, index - window // 2)
+        end = min(len(values), index + window // 2 + 1)
+        result[index] = np.mean(values[start:end])
+    return result
+
+
+def ema(values: np.ndarray, alpha: float = 0.2) -> np.ndarray:
+    smoothed = np.empty_like(values, dtype=float)
+    smoothed[0] = values[0]
+    for i in range(1, len(values)):
+        smoothed[i] = alpha * values[i] + (1.0 - alpha) * smoothed[i - 1]
+    return smoothed
+
+
+def plot_loss() -> None:
+    all_steps: list[int] = []
+    all_losses: list[float] = []
+    epoch_starts: dict[int, int] = {}
+
+    with LOSS.open(encoding="utf-8", newline="") as file:
+        for row in csv.DictReader(file):
+            epoch = int(row["epoch"])
+            step = int(row["step"])
+            loss = float(row["loss"])
+            all_steps.append(step)
+            all_losses.append(loss)
+            epoch_starts.setdefault(epoch, step)
+
+    steps = np.array(all_steps)
+    values = np.array(all_losses)
+    smooth = ema(values, alpha=0.22)
+
+    plt.rcParams.update({
+        "font.size": 10,
+        "axes.titlesize": 12,
+        "axes.labelsize": 10,
+        "legend.fontsize": 9,
+    })
+
+    fig, axis = plt.subplots(figsize=(6.4, 3.6))
+
+    # Raw logged batch loss (subtle background trace)
+    axis.plot(
+        steps,
+        values,
+        color="#94a3b8",
+        linewidth=0.9,
+        alpha=0.45,
+        label="Logged batch loss",
+        zorder=1,
+    )
+
+    # Smooth continuous EMA curve
+    axis.plot(
+        steps,
+        smooth,
+        color="#2563eb",
+        linewidth=2.2,
+        label="Smoothed trend (EMA)",
+        zorder=3,
+    )
+
+    # Mark epoch transition cleanly
+    if 1 in epoch_starts:
+        boundary = epoch_starts[1]
+        axis.axvline(
+            boundary,
+            color="#64748b",
+            linestyle="--",
+            linewidth=1.0,
+            alpha=0.7,
+            zorder=2,
+        )
+        y_top = axis.get_ylim()[1]
+        axis.text(
+            boundary * 0.5,
+            y_top * 0.92,
+            "Epoch 1",
+            ha="center",
+            va="top",
+            fontsize=9,
+            color="#475569",
+        )
+        axis.text(
+            boundary + (steps[-1] - boundary) * 0.5,
+            y_top * 0.92,
+            "Epoch 2",
+            ha="center",
+            va="top",
+            fontsize=9,
+            color="#475569",
+        )
+
+    # Clean spines and padding so y=0 doesn't sit on the axis line
+    axis.spines["top"].set_visible(False)
+    axis.spines["right"].set_visible(False)
+    axis.grid(axis="y", linestyle=":", alpha=0.4)
+    axis.set_xlim(0, steps[-1] * 1.02)
+    axis.set_ylim(-0.012, max(values) * 1.06)
+
+    axis.set_title("Kev 4B fine-tuning loss (synthetic v1)", fontweight="bold", pad=10)
+    axis.set_xlabel("Optimizer step")
+    axis.set_ylabel("Cross-entropy loss")
+    axis.legend(frameon=False, loc="center right")
+
+    fig.tight_layout()
+    fig.savefig(LOSS_OUTPUT, dpi=300, bbox_inches="tight")
+    plt.close(fig)
+    print(f"Saved {LOSS_OUTPUT}")
 def main() -> None:
+    plot_loss()
     training = load_json(TRAINING)
     mine_report = load_json(MINE_REPORT)
     baseline_report = load_json(BASELINE_REPORT)
