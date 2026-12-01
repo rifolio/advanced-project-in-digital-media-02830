@@ -61,7 +61,7 @@ EMBEDDERS = {
 EMBED_DIMS = 768  # Gemini output size (Matryoshka cut from 3072), keeps the cache small
 
 JUDGE_MODEL = os.getenv("JUDGE_MODEL", "gemini")
-REFLECTION_MODEL = os.getenv("REFLECTION_MODEL", "gemini/gemini-flash-latest")
+REFLECTION_MODEL = os.getenv("REFLECTION_MODEL", "gemini/gemini-3.8-flash")
 # Models that write synthetic training data (prepare_training_data.py), comma-separated.
 GENERATOR_MODELS = os.getenv("GENERATOR_MODEL", "gemini").split(",")
 NUM_THREADS = int(os.getenv("NUM_THREADS", "4"))
