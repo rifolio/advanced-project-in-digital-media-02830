@@ -1,16 +1,11 @@
-"""Shortcut audit for reveal data: how far trivial cues get without understanding.
+"""How far simple cues get on reveal data, without understanding the reply.
 
-  uv run shortcut_audit.py data/reveal_v2.jsonl
-  uv run shortcut_audit.py data/gsm8k.jsonl data/reveal_v2.jsonl   # side by side
+Checks whether the reply contains the answer number or a new number, whether it ends
+with "?", its length, giveaway openers and a bag-of-words model. Values near 0.5 mean
+the cue tells you nothing.
+
+  uv run shortcut_audit.py data/gsm8k.jsonl data/reveal_v2.jsonl
   uv run shortcut_audit.py --selftest
-
-Reports, per split and per generator: the answer-number rule ("yes iff the reply
-contains the final answer"), the new-number rule ("yes iff the reply has a number the
-conversation does not"), the ends-with-? rule, length AUC, openers that give
-the label away, and a held-out bag-of-words naive Bayes (train -> val) for the
-label and for the generator. The label model trained on the file is also scored on
-every labelled MRBench row, which shows how much of what it learned transfers.
-Plain Python, no training framework; numbers near 0.5 mean the cue carries nothing.
 """
 
 import argparse
@@ -20,7 +15,7 @@ import re
 from collections import Counter
 
 from evaluate import scores
-from prepare_training_data import has_number
+from build_gsm8k_data import has_number
 
 MRBENCH = "data/mrbench.jsonl"
 

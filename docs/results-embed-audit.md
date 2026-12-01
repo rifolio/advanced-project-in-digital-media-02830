@@ -87,7 +87,7 @@ label and dataset), one pair per model:
 `gemini-embedding-001_pca.png`, `gemini-embedding-001_tsne.png`,
 `gemini-embedding-2_pca.png`, `gemini-embedding-2_tsne.png`.
 
-![gemini-embedding-001 t-SNE](gemini-embedding-001_tsne.png)
+![gemini-embedding-001 t-SNE](../results/embed-audit/gemini-embedding-001_tsne.png)
 
 ## Interpretation
 

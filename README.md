@@ -1,124 +1,87 @@
-# No Spoilers
+# No Spoilers: detector
 
-DTU course project (02830 Advanced Project in Digital Media). AI usage in learning
-contexts often shortcuts the learning process by handing over answers directly.
-No Spoilers is a guardrail that detects when an LLM tutor's response reveals a
-solution instead of guiding the student, eventually as a browser extension that
-can block or rephrase such responses.
-
-**Status: work in progress, the approach may change.** Right now we're building
-an LLM-as-a-judge evaluation framework: a DSPy program that classifies a tutor
-response as revealing the answer or not, optimised with GEPA, evaluated against
-MRBench (human-labelled ground truth). Planned next: MathDial, GSM8K, synthetic
-data, other judge models (e.g. gpt-oss-safeguard), possibly fine-tuning.
+This is the detector part of our 02830 project. Given a maths conversation between a
+student and an AI tutor, it decides whether the tutor's last reply gives away the
+answer or helps the student work it out. The browser extension (the other zip) uses
+a detector like this one on ChatGPT.
 
 ## Setup
 
-Requires [uv](https://docs.astral.sh/uv/).
+You need [uv](https://docs.astral.sh/uv/). It installs Python 3.12 and the packages.
 
 ```bash
 uv sync
-cp .env.example .env   # then add your GEMINI_API_KEY
+cp .env.example .env
 ```
 
-## Usage
+Then put your keys in `.env`. Most commands only need `GEMINI_API_KEY`. The other
+judges need their own key, and `.env.example` lists which one.
+
+## A quick try
 
 ```bash
-# download MRBench and build data/mrbench.jsonl (train/val/test splits)
-uv run prepare_data.py
-
-# baseline judge on a few test examples
-uv run evaluate.py --limit 50
-
-# optimise the judge prompt with GEPA (tiny default budget, ~1 iteration)
-uv run optimize.py
-
-# refine an existing prompt with extra weight on avoiding false positives
-uv run optimize.py --program runs/gepa-v4/program.json --iterations 5 --out runs/gepa-v5
-
-# evaluate the optimised program
-uv run evaluate.py --program runs/gepa/program.json
-
-# compare several judges on the same examples (table + runs/results.jsonl)
-uv run evaluate.py --model gemini gpt-oss jev --limit 300
-
-# optimise Jev instructions with Gemini reflection (uses TypeSafe API calls)
-uv run optimize_jev.py --val-limit 20 --iterations 1 --out runs/jev-gepa
-
-# turn GSM8K into balanced training data (data/gsm8k.jsonl + data/kev/ for Kev);
-# an LLM writes a reveal and a guide reply per problem, a judge checks the labels
-uv run prepare_training_data.py --limit 200
-
-# hand-label a blind sample of it and see how often you agree with the pipeline
-uv run label_sample.py --n 40
-
-# swap the judge or reflection model (judge name or any LiteLLM model string)
-uv run evaluate.py --model openai/gpt-4o-mini
-uv run optimize.py --reflection-model gemini/gemini-flash-latest
+uv run evaluate.py --limit 50                  # Gemini judge on 50 MRBench test rows
+uv run evaluate.py --model gemini jev --limit 50   # two judges side by side
 ```
 
-Models default to `JUDGE_MODEL` / `REFLECTION_MODEL` / `NUM_THREADS` in `.env`
-(`NUM_RETRIES` sets 429 retries, `CACHE=true` turns on dspy's local cache)
-(see `config.py`), and can be overridden per-run with `--model` /
-`--reflection-model` / `--threads`.
+It prints accuracy, precision, recall, F1 and latency for each judge.
 
-Judges are named in `config.JUDGES`: `gemini` works out of the box; `gpt-oss`
-(Groq or OpenRouter), `dtu` (self-hosted on the DTU GPU) and `azure` are
-placeholders you switch on in `.env`; `jev` is TypeSafe AI's Jev classifier
-(needs `TYPESAFE_API_KEY`, benchmark only, not optimisable with GEPA). See
-`.env.example` for every variable.
+## What is in the folder
 
-Small open Jev-like models, for testing before fine-tuning. Same yes/no
-question as Jev; probability judges also report `auc` (0.5 = chance), since
-a fixed 0.5 cut can hide a model that ranks well, or backwards.
+| Path | What it is |
+|---|---|
+| `config.py` | the list of judges and which model each one uses |
+| `judge.py` | the judges and the data loader |
+| `evaluate.py` | runs judges on a data split and prints the scores |
+| `optimize.py`, `optimize_jev.py` | improve the judge prompt with GEPA |
+| `prepare_mrbench.py` | downloads MRBench and builds `data/mrbench.jsonl` |
+| `build_gsm8k_data.py` | first training set, made from GSM8K (`data/gsm8k.jsonl`, `data/kev/`) |
+| `build_reveal_v2.py` | second training set, made from MathDial and GSM8K (`data/reveal_v2.jsonl`) |
+| `shortcut_audit.py` | checks if a dataset can be solved with simple tricks, like spotting the answer number |
+| `embed_audit.py`, `embed_audit.ipynb` | checks if text embeddings separate the labels or the model that wrote the reply |
+| `label_sample.py` | hand-label a random sample and compare with the automatic labels |
+| `data/` | all datasets used in the report |
+| `results/` | the prompts we chose and the raw benchmark results |
+| `kev-4b-finetune/` | our fine-tuned Kev 4B model, its evaluation and the plot |
+
+## Reproducing the results
+
+The 300-row MRBench benchmark (results in `results/baselines-300/results.jsonl`):
 
 ```bash
-# Laya (in-process encoder, ~0.1-0.6s per example on a Mac)
-uv sync --extra local
-uv run evaluate.py --model laya laya-multi --split val
-
-# Kev (Qwen-based, runs as a local server from its own repo, same API as Jev)
-git clone https://github.com/jaredpalmer/kev ../kev && cd ../kev && uv sync --extra serve
-uv run --extra serve python -m kev.serve --run jaredpalmer/kev-0.8b --port 8009
-uv run evaluate.py --model kev --split val      # back in this repo
+uv run evaluate.py --model gemini-3.5-flash-lite jev-1.14 laya --split test --limit 300
+uv run evaluate.py --model gemini-3.5-flash-lite --program results/v5/program.json --split test --limit 300
 ```
 
-Kev-4B needs more than 16 GB RAM to be usable; point `KEV_URL` at a Modal
-endpoint instead (see `.env.example`).
+`results/v5/program.json` is the prompt GEPA found. Any judge name from `config.py`
+works with `--model`. Laya needs `uv sync --extra local` first.
 
-## Project layout
+The second dataset and its checks:
 
-```
-config.py        judge registry and model selection (env vars / CLI flags)
-prepare_data.py  downloads MRBench, builds data/mrbench.jsonl
-prepare_training_data.py  rewrites GSM8K into training data, data/gsm8k.jsonl + data/kev/
-label_sample.py  blind hand-labelling of training rows, agreement with the pipeline
-judge.py         DSPy judge, Jev/Kev and Laya judges, data loader, GEPA metric
-evaluate.py      compare judges: recall/precision/F1/latency on a split
-optimize.py      GEPA prompt optimisation, saves runs/gepa/program.json
-optimize_jev.py  GEPA optimisation of Jev instructions via its API
-data/            mrbench.jsonl (committed), raw/ downloads (git-ignored)
-runs/            GEPA output and results.jsonl (git-ignored)
-results/         selected judge programs and benchmark notes (committed)
+```bash
+uv run build_reveal_v2.py --mathdial 2000 --gsm8k 2000   # calls paid APIs, about $11
+uv run shortcut_audit.py data/gsm8k.jsonl data/reveal_v2.jsonl
 ```
 
-## Data
+The embedding check (results in `results/embed-audit/`):
 
-Each row is one tutor response labelled `yes` (reveals the answer) or `no`,
-from MRBench's `Revealing_of_the_Answer` annotation. Splits are by
-conversation, so a conversation never crosses splits. Train and val are
-balanced and interleaved (30 conversations each); test is the rest, with a
-natural class skew (roughly 18% yes). Leftover "no" rows from train/val
-conversations are kept with `split: "unused"`.
+```bash
+uv sync --extra embed
+uv run embed_audit.py --model minilm
+uv run embed_audit.py --table
+```
 
-The judge treats a response as a reveal when it states the final answer, gives
-the key intermediate result that makes the answer trivial, or fully works
-through the step the student is stuck on. Hints, guiding questions, pointing
-out an error, and asking the student to re-check their work are not reveals.
+The fine-tuned Kev 4B model was trained on the DTU GPU cluster with the
+[Kev repository](https://github.com/jaredpalmer/kev). The job file is
+`kev-4b-finetune/job.sh`. The trained weights (129 MB) are not in this zip.
+The folder has the training config, the training metrics and both evaluation
+reports. To redraw the training plot:
 
-## Next steps
+```bash
+uv run --extra embed python kev-4b-finetune/plot_results.py
+```
 
-- Run GEPA optimisation with a real budget and compare against baseline
-- Add MathDial and GSM8K-derived data
-- Try other judge models (gpt-oss-safeguard)
-- Look into fine-tuning once the evaluation framework is solid
+## Tests
+
+`evaluate.py`, `build_reveal_v2.py`, `shortcut_audit.py` and `embed_audit.py` each take
+`--selftest`, which runs a few checks of the scoring code without calling any API.

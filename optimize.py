@@ -46,8 +46,7 @@ def main():
             result.score *= args.no_weight
         return result
 
-    # ponytail: budget math approximates GEPA's loop (one full val eval at start,
-    # then per iteration two minibatches + one val eval). Use --iterations to scale.
+    # rough GEPA budget: one val run at the start, then two minibatches and a val run per iteration
     budget = len(val) + args.iterations * (2 * MINIBATCH + len(val))
     print(f"train={len(train)} val={len(val)} max_metric_calls={budget}")
 

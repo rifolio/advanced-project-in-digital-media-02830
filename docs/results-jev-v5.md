@@ -2,7 +2,7 @@
 
 This directory contains the Gemini GEPA V5 instructions adapted for Jev:
 
-- [`program.json`](./program.json) — Jev-compatible prompt artifact.
+- [`program.json`](../results/jev-v5/program.json) — Jev-compatible prompt artifact.
 
 The artifact uses the V5 prompt with a Jev probability threshold of `0.6`.
 The threshold is passed separately when evaluating because it controls the

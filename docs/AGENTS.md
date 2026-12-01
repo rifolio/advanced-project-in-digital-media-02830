@@ -9,12 +9,12 @@ MRBench.
 
 ```bash
 uv sync                          # install deps
-uv run prepare_data.py           # build data/mrbench.jsonl
+uv run prepare_mrbench.py           # build data/mrbench.jsonl
 uv run evaluate.py --limit 50    # baseline eval
 uv run evaluate.py --model gemini jev --limit 50   # compare judges
 uv run optimize.py               # GEPA prompt optimisation
 uv run evaluate.py --selftest     # scoring math check
-uv run build_dataset.py --mathdial 20 --gsm8k 20   # v2 data pilot (resumes from data/raw/)
+uv run build_reveal_v2.py --mathdial 20 --gsm8k 20   # v2 data pilot (resumes from data/raw/)
 uv run shortcut_audit.py data/gsm8k.jsonl data/reveal_v2.jsonl   # shortcut audit
 uv sync --extra embed             # optional deps for embed_audit.py (numpy, scikit-learn, sentence-transformers, matplotlib)
 uv run embed_audit.py --model minilm   # embedding audit, results in results/embed-audit/
@@ -33,11 +33,11 @@ Each appends its own lines to `runs/results.jsonl`; 429s are retried.
 
 ```
 config.py        judge registry (JUDGES) and model selection
-prepare_data.py  downloads MRBench, builds data/mrbench.jsonl
-prepare_training_data.py  rewrites GSM8K into training data, data/gsm8k.jsonl + data/kev/
+prepare_mrbench.py  downloads MRBench, builds data/mrbench.jsonl
+build_gsm8k_data.py  rewrites GSM8K into training data, data/gsm8k.jsonl + data/kev/
 label_sample.py  blind hand-labelling of training rows, agreement with the pipeline
-build_dataset.py  v2 reveal data from MathDial + GSM8K, several model families, cross-family
-                 verification, data/reveal_v2.jsonl (datasheet data/reveal_v2.md)
+build_reveal_v2.py  v2 reveal data from MathDial + GSM8K, several model families, cross-family
+                 verification, data/reveal_v2.jsonl (datasheet docs/reveal_v2-datasheet.md)
 shortcut_audit.py  number/?/length/bag-of-words shortcut audit for any reveal data file
 embed_audit.py   embedding probes, label transfer, clusters and plots (EMBEDDERS in config.py)
 embed_audit.ipynb  team-facing report of the audit: charts, held-out generator test, rerun switch
@@ -58,7 +58,7 @@ optimize.py      GEPA prompt optimisation, saves runs/gepa/program.json
   Never hardcode a model string anywhere else. A new provider is a new
   `JUDGES` entry, not new code, unless it is not an LLM (like Jev).
 - `data/raw/` and `runs/` are git-ignored. `data/mrbench.jsonl` is generated
-  by `prepare_data.py` (seeded, committed); regenerate it, never hand-edit.
+  by `prepare_mrbench.py` (seeded, committed); regenerate it, never hand-edit.
 - Keep scripts flat and simple, no framework scaffolding beyond what DSPy
   needs.
 - Keep the test split untouched during optimisation. Only train/val feed
