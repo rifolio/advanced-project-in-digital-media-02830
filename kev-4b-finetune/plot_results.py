@@ -1,3 +1,9 @@
+"""Plot the Kev fine-tune: training step time, gradient norms and the eval against the
+baseline Kev model. Writes training_vs_baseline.png next to this file.
+
+  uv run kev-4b-finetune/plot_results.py
+"""
+
 import json
 from pathlib import Path
 
@@ -136,15 +142,16 @@ def main() -> None:
     )
 
     metric_specs = [
-        ("Accuracy", "acc", (0.75, 1.01), True),
-        ("NLL (lower is better)", "nll", None, False),
-        ("Brier score (lower is better)", "brier", None, False),
+        ("Accuracy", "acc", (0.75, 1.01)),
+        ("NLL (lower is better)", "nll", None),
+        ("Brier score (lower is better)", "brier", None),
     ]
-    for axis, (title, key, limits, _) in zip(axes[1], metric_specs):
+    for axis, (title, key, limits) in zip(axes[1], metric_specs):
         labels = list(colors)
         values = [mine[key], baseline[key]]
         bars = axis.bar(labels, values, color=[colors[label] for label in labels])
         axis.set_title(title)
+        axis.set_ylabel("Score")
         if limits:
             axis.set_ylim(*limits)
         axis.grid(axis="y", alpha=0.2)
@@ -159,10 +166,6 @@ def main() -> None:
                 fontsize=10,
             )
 
-    axes[1, 0].set_ylabel("Score")
-    axes[1, 1].set_ylabel("Score")
-    axes[1, 2].set_ylabel("Score")
-
     fig.text(
         0.5,
         0.025,
@@ -172,7 +175,7 @@ def main() -> None:
             f"NLL {mine['nll'] / baseline['nll']:.1%} of baseline"
         ),
         ha="center",
-            fontsize=10,
+        fontsize=10,
     )
     fig.savefig(OUTPUT, dpi=180, bbox_inches="tight")
     print(f"Saved {OUTPUT}")

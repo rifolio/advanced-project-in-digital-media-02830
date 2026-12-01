@@ -18,16 +18,16 @@ SEED = 0
 
 
 def clean(text):
-    return text.replace(" ", " ").strip()
+    return text.replace("\u00a0", " ").strip()
 
 
 def rows_for(conv):
-    for tutor, r in conv["anno_llm_responses"].items():
+    for tutor, reply in conv["anno_llm_responses"].items():
         yield {
             "id": f"{conv['conversation_id']}_{tutor}",
             "conversation": clean(conv["conversation_history"]),
-            "response": clean(r["response"]),
-            "label": "no" if r["annotation"]["Revealing_of_the_Answer"] == "No" else "yes",
+            "response": clean(reply["response"]),
+            "label": "no" if reply["annotation"]["Revealing_of_the_Answer"] == "No" else "yes",
             "solution": clean(conv["Ground_Truth_Solution"]),
             "source": conv["Data"],
             "tutor": tutor,
@@ -58,8 +58,8 @@ def main():
         "test": convs[2 * CONVS_PER_SPLIT :],
     }
     out = []
-    for split, cs in groups.items():
-        rows = [r for c in cs for r in rows_for(c)]
+    for split, split_convs in groups.items():
+        rows = [r for conv in split_convs for r in rows_for(conv)]
         if split == "test":
             out += [{**r, "split": "test"} for r in rows]
             continue

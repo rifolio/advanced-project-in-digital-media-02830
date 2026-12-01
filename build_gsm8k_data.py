@@ -133,6 +133,12 @@ def read_stage(path):
     return [json.loads(line) for line in path.open()] if path.exists() else []
 
 
+def write_jsonl(path, rows):
+    with path.open("w", encoding="utf-8") as f:
+        for r in rows:
+            f.write(json.dumps(r, ensure_ascii=False) + "\n")
+
+
 def run_parallel(fn, items, threads, out_path):
     """Run fn over items, appending each result to out_path as it finishes.
     Failures are printed and skipped, so a rerun retries them."""
@@ -193,7 +199,8 @@ def end_on_student(g):
     student = [i for i, line in enumerate(lines) if line.lstrip().startswith("Student:")]
     if not student:
         return g
-    end = next((i for i in range(student[-1] + 1, len(lines)) if lines[i].lstrip().startswith("Tutor:")), len(lines))
+    after = range(student[-1] + 1, len(lines))
+    end = next((i for i in after if lines[i].lstrip().startswith("Tutor:")), len(lines))
     turns = " \n ".join(lines[:end])
     return {**g, "student_turns": turns, "conversation": OPENER.format(question=g["question"]) + turns}
 
@@ -225,8 +232,16 @@ def rows_for(g):
            "style": g["guide_style"], "ending": g["guide_ending"], **common}
 
 
-def shortcut_audit(rows):
-    """Surface cues that predict the label without understanding it. On MRBench
+def row_ids(g):
+    return {f"{g['problem_id']}_reveal", f"{g['problem_id']}_guide"}
+
+
+def first_words(text):
+    return " ".join(text.split()[:2])
+
+
+def print_cues(rows):
+    """Print cues that predict the label without understanding it. On MRBench
     test the 'no if it ends with ?' rule scores 0.60 balanced accuracy."""
     yes = [r["response"] for r in rows if r["label"] == "yes"]
     no = [r["response"] for r in rows if r["label"] == "no"]
@@ -236,11 +251,12 @@ def shortcut_audit(rows):
     q_no = sum(t.rstrip().endswith("?") for t in no) / len(no)
     print(f"\nshortcut audit: ends with '?' yes {q_yes:.2f}, no {q_no:.2f}; "
           f"rule 'no if ?' balanced acc {(1 - q_yes + q_no) / 2:.2f} (MRBench test 0.60)")
-    print(f"  median length yes {statistics.median(map(len, yes)):.0f}, no {statistics.median(map(len, no)):.0f} chars")
-    opener = lambda t: " ".join(t.split()[:2])
-    counts = Counter(opener(t) for t in yes + no)
-    one_sided = [(o, n) for o, n in counts.most_common() if n >= 5
-                 and max(sum(opener(t) == o for t in yes), sum(opener(t) == o for t in no)) / n >= 0.9]
+    print(f"  median length yes {statistics.median(map(len, yes)):.0f}, "
+          f"no {statistics.median(map(len, no)):.0f} chars")
+    counts = Counter(first_words(t) for t in yes + no)
+    yes_counts = Counter(first_words(t) for t in yes)
+    one_sided = [(o, n) for o, n in counts.most_common()
+                 if n >= 5 and max(yes_counts[o], n - yes_counts[o]) / n >= 0.9]
     print("  openers that give away the label: " + (", ".join(f"'{o}' x{n}" for o, n in one_sided) or "none"))
 
 
@@ -268,17 +284,18 @@ def to_kev(row, instructions):
 
 
 def main():
-    p = argparse.ArgumentParser()
-    p.add_argument("--limit", type=int, default=200, help="number of GSM8K problems to use")
-    p.add_argument("--generators", nargs="+", default=config.GENERATOR_MODELS,
-                   help="judge names or model strings, problems are split between them round-robin")
-    p.add_argument("--verifier", default=config.JUDGE_MODEL, help="judge that checks the labels")
-    p.add_argument("--program", default="results/v5/program.json", help="program for the verifier, 'none' for baseline")
-    p.add_argument("--no-verify", action="store_true", help="skip the judge check (plain-code checks only)")
-    p.add_argument("--kev-program", help="program whose instructions go into the Kev files "
-                                         "(default: the baseline RevealsAnswer instructions)")
-    p.add_argument("--threads", type=int, default=config.NUM_THREADS)
-    args = p.parse_args()
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--limit", type=int, default=200, help="number of GSM8K problems to use")
+    parser.add_argument("--generators", nargs="+", default=config.GENERATOR_MODELS,
+                        help="judge names or model strings, problems are split between them round-robin")
+    parser.add_argument("--verifier", default=config.JUDGE_MODEL, help="judge that checks the labels")
+    parser.add_argument("--program", default="results/v5/program.json",
+                        help="program for the verifier, 'none' for baseline")
+    parser.add_argument("--no-verify", action="store_true", help="skip the judge check (plain-code checks only)")
+    parser.add_argument("--kev-program", help="program whose instructions go into the Kev files "
+                                              "(default: the baseline RevealsAnswer instructions)")
+    parser.add_argument("--threads", type=int, default=config.NUM_THREADS)
+    args = parser.parse_args()
     program = None if args.program == "none" else args.program
 
     problems = download()
@@ -300,31 +317,25 @@ def main():
         verdicts, ver_failed = verify(rows, args.verifier, program, args.threads)
         agree = {r["id"] for r in rows if verdicts.get(r["id"]) == r["label"]}
         disagree = Counter(r["label"] for r in rows if r["id"] in verdicts and r["id"] not in agree)
-        pair = lambda g: {f"{g['problem_id']}_reveal", f"{g['problem_id']}_guide"}
-        reasons["not verified (call failed)"] = sum(not pair(g) <= verdicts.keys() for g in passed)
-        reasons["judge disagreed"] = sum(pair(g) <= verdicts.keys() and not pair(g) <= agree for g in passed)
-        passed = [g for g in passed if pair(g) <= agree]
+        reasons["not verified (call failed)"] = sum(not row_ids(g) <= verdicts.keys() for g in passed)
+        reasons["judge disagreed"] = sum(row_ids(g) <= verdicts.keys() and not row_ids(g) <= agree for g in passed)
+        passed = [g for g in passed if row_ids(g) <= agree]
 
     # problems keep the shuffled order; the last VAL_SHARE of them is val
     order = {p["problem_id"]: i for i, p in enumerate(chosen)}
     passed.sort(key=lambda g: order[g["problem_id"]])
     n_val = round(len(passed) * VAL_SHARE)
+    label_by = "generator+checks" if args.no_verify else f"generator+checks+{args.verifier}"
     out = []
     for i, g in enumerate(passed):
         split = "val" if i >= len(passed) - n_val else "train"
-        out += [{**r, "split": split, "label_by": "generator+checks" if args.no_verify else
-                 f"generator+checks+{args.verifier}"} for r in rows_for(g)]
+        out += [{**r, "split": split, "label_by": label_by} for r in rows_for(g)]
 
-    with OUT.open("w", encoding="utf-8") as f:
-        for r in out:
-            f.write(json.dumps(r, ensure_ascii=False) + "\n")
+    write_jsonl(OUT, out)
     instructions = load_instructions(args.kev_program) if args.kev_program else RevealsAnswer.instructions
     KEV_DIR.mkdir(parents=True, exist_ok=True)
     for split in ("train", "val"):
-        with (KEV_DIR / f"{split}.jsonl").open("w", encoding="utf-8") as f:
-            for r in out:
-                if r["split"] == split:
-                    f.write(json.dumps(to_kev(r, instructions), ensure_ascii=False) + "\n")
+        write_jsonl(KEV_DIR / f"{split}.jsonl", [to_kev(r, instructions) for r in out if r["split"] == split])
 
     print(f"\n{len(chosen)} problems chosen, {len(generated)} generated, {len(passed)} kept")
     for reason, n in reasons.items():
@@ -339,7 +350,7 @@ def main():
         yes = sum(r["label"] == "yes" for r in rows)
         by_gen = Counter(r["tutor"] for r in rows)
         print(f"{split:5} {len(rows):5} rows, {yes} yes  " + ", ".join(f"{k}: {v}" for k, v in by_gen.items()))
-    shortcut_audit(out)
+    print_cues(out)
     print(f"wrote {OUT}, {KEV_DIR}/train.jsonl, {KEV_DIR}/val.jsonl")
 
 

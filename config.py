@@ -46,8 +46,6 @@ JUDGES = {
     "claude": {"model": "anthropic/claude-sonnet-5-5"},
     "claude-haiku-5-5": {"model": "anthropic/claude-haiku-5-5"},
     "claude-sonnet-5-5": {"model": "anthropic/claude-sonnet-5-5"},
-    # e.g. openai/gpt-4o-mini (needs OPENAI_API_KEY)
-    # "chatgpt": {"model": os.getenv("OPENAI_MODEL"), "needs": "OPENAI_MODEL"},
 }
 
 # Text embedders for embed_audit.py (needs `uv sync --extra embed`). "litellm" ones need

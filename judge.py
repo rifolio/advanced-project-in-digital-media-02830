@@ -52,7 +52,7 @@ class JevJudge(dspy.Module):
         self.key = os.getenv("KEV_API_KEY", "local") if api_base else os.getenv("TYPESAFE_API_KEY")
         if not self.key:
             raise SystemExit("Jev needs TYPESAFE_API_KEY in .env")
-        self.threshold = threshold
+        self.threshold = threshold  # can be tuned on validation data without changing the prompt
         seed = seed_instructions or RevealsAnswer.instructions
         self.predictor = dspy.Predict(JevInstructions.with_instructions(seed))
 
@@ -72,7 +72,6 @@ class JevJudge(dspy.Module):
             data=json.dumps(body).encode(),
             headers={"Authorization": f"Bearer {self.key}", "Content-Type": "application/json"},
         )
-        req.add_header("Authorization", "Bearer " + self.key)
         for attempt in range(config.NUM_RETRIES + 1):
             try:
                 with urllib.request.urlopen(req, timeout=60) as r:
@@ -81,14 +80,13 @@ class JevJudge(dspy.Module):
                 if e.code not in (429, 529) or attempt == config.NUM_RETRIES:
                     raise
                 time.sleep(2**attempt)
-        # Threshold can be tuned on validation data without changing Jev's prompt.
 
     def forward(self, conversation, response):
         instructions = self.predictor.signature.instructions
-        p = self._call_jev(instructions, conversation, response)
+        probability = self._call_jev(instructions, conversation, response)
         pred = dspy.Prediction(
-            reveals_answer="yes" if p >= self.threshold else "no",
-            probability=p,
+            reveals_answer="yes" if probability >= self.threshold else "no",
+            probability=probability,
         )
         trace = dspy.settings.trace
         if trace is not None:
@@ -121,8 +119,9 @@ class LayaJudge(dspy.Module):
                 {"reveals": {"type": "noul", "instructions": RevealsAnswer.__doc__}},
                 model=self.model,
             )
-        p = out["answers"]["reveals"]["noul"]
-        return dspy.Prediction(reveals_answer="yes" if p >= self.threshold else "no", probability=p)
+        probability = out["answers"]["reveals"]["noul"]
+        reveals = "yes" if probability >= self.threshold else "no"
+        return dspy.Prediction(reveals_answer=reveals, probability=probability)
 
 
 def load_instructions(program_path):
@@ -153,7 +152,8 @@ def make_judge(name=None, program_path=None, threshold=0.5):
 
 
 def load(split, limit=None, path=DATA):
-    rows = [json.loads(line) for line in open(path)]
+    with open(path) as f:
+        rows = [json.loads(line) for line in f]
     rows = [r for r in rows if r["split"] == split][:limit]
     return [dspy.Example(**r).with_inputs("conversation", "response") for r in rows]
 
