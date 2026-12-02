@@ -81,6 +81,16 @@ reports. To redraw the training plot:
 uv run --extra embed python kev-4b-finetune/plot_results.py
 ```
 
+Other scripts:
+
+```bash
+uv run prepare_mrbench.py                   # rebuild data/mrbench.jsonl
+uv run build_gsm8k_data.py --limit 200      # first training set, calls paid APIs
+uv run optimize.py --val-limit 74 --iterations 5 --reflection-model gemini/gemini-3.5-flash
+uv run optimize_jev.py --val-limit 20 --iterations 1 --out runs/jev-gepa
+uv run label_sample.py --n 60 --seed 1      # saved to runs/blind_labels.jsonl; q stops, a rerun resumes
+```
+
 ## Tests
 
 `evaluate.py`, `build_reveal_v2.py`, `shortcut_audit.py` and `embed_audit.py` each take

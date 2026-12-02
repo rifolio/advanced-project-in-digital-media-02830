@@ -1,11 +1,3 @@
-"""Run one or more judges on a split and compare recall/precision/F1 on "yes"
-(answer revealed). Each run is appended to runs/results.jsonl.
-
-  uv run evaluate.py --limit 50
-  uv run evaluate.py --model gemini gpt-oss jev --limit 300
-  uv run evaluate.py --program runs/gepa/program.json --model openai/gpt-4o-mini
-"""
-
 import argparse
 import json
 import statistics
@@ -42,12 +34,12 @@ def scores(golds, preds):
     recall = tp / (tp + fn) if tp + fn else 0.0
     precision = tp / (tp + fp) if tp + fp else 0.0
     f1 = 2 * precision * recall / (precision + recall) if precision + recall else 0.0
-    spec = tn / (tn + fp) if tn + fp else 0.0
+    specificity = tn / (tn + fp) if tn + fp else 0.0
     return {
         "recall": recall,
         "precision": precision,
         "f1": f1,
-        "balanced_acc": (recall + spec) / 2,
+        "balanced_acc": (recall + specificity) / 2,
         "accuracy": (tp + tn) / len(golds),
         "tp": tp, "fp": fp, "fn": fn, "tn": tn,
         "failed": sum(p not in ("yes", "no") for p in preds),
@@ -146,7 +138,6 @@ def main():
 
 
 def selftest():
-    """Checks the scoring maths: uv run evaluate.py --selftest"""
     s = scores(["yes", "yes", "no", "no"], ["yes", "no", "yes", "no"])
     assert (s["tp"], s["fn"], s["fp"], s["tn"]) == (1, 1, 1, 1)
     assert s["recall"] == s["precision"] == s["f1"] == s["balanced_acc"] == 0.5

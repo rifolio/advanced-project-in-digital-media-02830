@@ -1,13 +1,3 @@
-"""How far simple cues get on reveal data, without understanding the reply.
-
-Checks whether the reply contains the answer number or a new number, whether it ends
-with "?", its length, giveaway openers and a bag-of-words model. Values near 0.5 mean
-the cue tells you nothing.
-
-  uv run shortcut_audit.py data/gsm8k.jsonl data/reveal_v2.jsonl
-  uv run shortcut_audit.py --selftest
-"""
-
 import argparse
 import json
 import math
@@ -48,8 +38,7 @@ def numbers_in(text):
 
 
 def answer_of(row):
-    """The final answer. reveal_v2 rows store it; gsm8k.jsonl and MRBench rows only have
-    it as the last number of the solution."""
+    """The final answer: stored on reveal_v2 rows, else the last number of the solution."""
     if row.get("answer"):
         return row["answer"]
     found = re.findall(r"\d+(?:\.\d+)?", re.sub(r"(?<=\d),(?=\d{3})", "", row.get("solution", "")))
@@ -69,7 +58,6 @@ def length_auc(rows):
     return auc([r["label"] for r in rows], [len(r["response"]) for r in rows])
 
 
-# Rules that predict the label from one cue
 def number_rule(row):
     answer = answer_of(row)
     return "yes" if answer and has_number(row["response"], answer) else "no"
@@ -84,7 +72,6 @@ def question_rule(row):
     return "no" if row["response"].rstrip().endswith("?") else "yes"
 
 
-# Bag-of-words model
 def tokens(text):
     words = re.findall(r"[a-z]+|\d+", text.lower())
     return set(words) | {a + " " + b for a, b in zip(words, words[1:])}
@@ -131,7 +118,6 @@ def fmt(x):
 
 
 def table(rows, mrbench):
-    """One line per slice: rows, yes share, number rule, ?-rule, length AUC, BoW AUC (val), BoW -> MRBench."""
     train = [r for r in rows if r["split"] == "train"]
     val = [r for r in rows if r["split"] == "val"]
     print(f"  {'slice':26}{'rows':>6}{'yes':>6}{'number':>7}{'new#':>7}{'ends?':>7}{'len':>7}{'bow':>7}{'bow>MRB':>8}")

@@ -1,13 +1,3 @@
-"""Hand-label a random sample of training rows without seeing their labels, then
-compare with the labels the pipeline gave them.
-
-  uv run label_sample.py                    # 40 rows from data/gsm8k.jsonl
-  uv run label_sample.py --n 60 --seed 1
-
-Answers are saved to runs/blind_labels.jsonl as you go, so you can stop with q or
-Ctrl+C and pick up later; rows you already labelled are skipped.
-"""
-
 import argparse
 import json
 import random

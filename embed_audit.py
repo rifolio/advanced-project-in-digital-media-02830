@@ -1,12 +1,3 @@
-"""Check whether reply embeddings group by label, or by things that should not matter
-such as the model that wrote the reply.
-
-  uv sync --extra embed
-  uv run embed_audit.py --model minilm      # one embedder from config.EMBEDDERS
-  uv run embed_audit.py --table             # summary table from results/embed-audit/*.json
-  uv run embed_audit.py --selftest
-"""
-
 import argparse
 import hashlib
 import json
@@ -31,7 +22,6 @@ def is_reveal(rows):
     return np.array([r["label"] == "yes" for r in rows])
 
 
-# Embedding
 def key(text):
     return hashlib.sha1(text.encode()).hexdigest()
 
@@ -72,7 +62,6 @@ def embed_texts(name, texts):
     return np.stack([cache[key(t)] for t in texts]).astype(np.float32), tokens
 
 
-# Metrics
 def make_probe():
     from sklearn.linear_model import LogisticRegression
     from sklearn.pipeline import make_pipeline
@@ -134,7 +123,6 @@ def pair_cosines(rows, X, seed=0):
     return out
 
 
-# Audit
 def audit(name, plots=True):
     v2, gsm8k, mrbench = load(REVEAL_V2), load(GSM8K), load(MRBENCH)
     emb, tokens = embed_texts(name, [r["response"] for r in v2 + gsm8k + mrbench])
@@ -143,7 +131,6 @@ def audit(name, plots=True):
     emb_mrb = emb[len(v2) + len(gsm8k):]
     res = {"embedder": name, "model": config.EMBEDDERS[name]["model"], "dim": int(emb.shape[1]), "tokens": tokens}
 
-    # 1. probes inside reveal_v2, grouped by problem
     problem_ids = np.array([r["problem_id"] for r in v2])
     generators = np.array([r["generator"] for r in v2])
     two_families = np.isin(generators, ["claude-haiku-5-5", "gemini"])
@@ -159,8 +146,7 @@ def audit(name, plots=True):
         "generator_in_no": probe_cv(emb_v2[in_no], by_claude[in_no], problem_ids[in_no]),
     }
 
-    # 2. label transfer: a probe trained on one dataset, scored on another.
-    # In the result keys v1 is data/gsm8k.jsonl, the first reveal dataset.
+    # in the result keys v1 is data/gsm8k.jsonl, the first reveal dataset
     split_v2 = np.array([r["split"] for r in v2])
     split_gsm8k = np.array([r["split"] for r in gsm8k])
     reveal_gsm8k = is_reveal(gsm8k)
@@ -174,11 +160,10 @@ def audit(name, plots=True):
     for tag, probe in (("v2", probe_v2), ("v1", probe_gsm8k)):
         transfer[f"{tag}_mrbench"] = transfer_auc(probe, emb_mrb, reveal_mrb)
         for source in sorted(set(source_mrb)):
-            rows = source_mrb == source
-            transfer[f"{tag}_mrbench_{source}"] = transfer_auc(probe, emb_mrb[rows], reveal_mrb[rows])
+            in_source = source_mrb == source
+            transfer[f"{tag}_mrbench_{source}"] = transfer_auc(probe, emb_mrb[in_source], reveal_mrb[in_source])
     res["transfer"] = transfer
 
-    # 3. silhouette (cosine)
     res["silhouette"] = {
         "label": silhouette(emb_v2, reveal),
         "generator": silhouette(emb_v2[two_families], by_claude[two_families]),
@@ -186,7 +171,6 @@ def audit(name, plots=True):
         "mrbench_label": silhouette(emb_mrb, reveal_mrb),
     }
 
-    # 4. domain gap between reveal_v2 and MRBench
     conv_ids = np.array([r["id"].rsplit("_", 1)[0] for r in mrbench])
     is_mrbench = np.r_[np.zeros(len(emb_v2), bool), np.ones(len(emb_mrb), bool)]
     rng = np.random.default_rng(0)
@@ -198,7 +182,6 @@ def audit(name, plots=True):
         "nn_within_mrbench": nn_cosine(emb_mrb, emb_mrb, conv_ids, conv_ids),
     }
 
-    # 5. minimal pairs
     res["pairs"] = pair_cosines(v2, emb_v2)
 
     if plots:

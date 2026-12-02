@@ -1,10 +1,3 @@
-"""Download MRBench and write data/mrbench.jsonl with balanced train/val splits.
-
-Splits are by conversation, so one conversation never lands in two splits.
-train/val are balanced yes/no and interleaved, so the first N rows of a split
-stay balanced. Leftover "no" rows from train/val conversations are marked "unused".
-"""
-
 import json
 import random
 import urllib.request
@@ -34,6 +27,7 @@ def rows_for(conv):
         }
 
 
+# yes/no interleaved, so the first N rows of a split stay balanced
 def balanced(rows, rng):
     yes = [r for r in rows if r["label"] == "yes"]
     no = [r for r in rows if r["label"] == "no"]

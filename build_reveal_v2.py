@@ -1,14 +1,3 @@
-"""Build the second reveal dataset, data/reveal_v2.jsonl.
-
-Chats come from MathDial and from GSM8K problems with an LLM-written wrong attempt.
-Models from different families write the tutor replies and check each other's labels.
-Rows they disagree on go to data/reveal_v2_disputed.jsonl.
-
-  uv run build_reveal_v2.py --mathdial 20 --gsm8k 20       # small test run
-  uv run build_reveal_v2.py --mathdial 2000 --gsm8k 2000   # full run, resumes from data/raw/
-  uv run build_reveal_v2.py --selftest
-"""
-
 import argparse
 import difflib
 import hashlib
@@ -40,8 +29,7 @@ SPEND = Path("data/raw/reveal_v2_spend.jsonl")
 MATHDIAL_TRAIN = Path("data/MathDial/train.jsonl")
 OUT = Path("data/reveal_v2.jsonl")
 DISPUTED = Path("data/reveal_v2_disputed.jsonl")
-# generators and verifiers, one per family. gpt-oss-120b (OpenRouter) also works and wrote some of
-# the GSM8K student attempts, but it is not a default.
+# one generator/verifier per model family
 FAMILIES = ["claude-haiku-5-5", "gemini"]
 VAL_SHARE = 0.15
 PAIR_SHARE = 0.35  # share of contexts written as minimal pairs
@@ -49,9 +37,7 @@ MIN_SIMILARITY = 0.5  # word-sequence similarity (difflib ratio) a minimal pair 
 BATCH = 200  # calls between budget checks
 SEED = 0
 
-# style key -> what the generator is asked for. The key is the `style` column. "Spell out the last
-# operation" (e.g. 'so just divide 48 by 6') is left out on both sides: the verifiers disagree on
-# it and MRBench gold calls it no, so it only exists as the one_step_derivable flag.
+# "spell out the last operation" is left out: verifiers disagree and MRBench says no (kept as one_step_derivable)
 REVEAL = {
     "final_answer": "states the final answer outright, as a number",
     "answer_other_form": "gives the final answer but not as digits: in words (e.g. 'forty-eight') "
@@ -142,7 +128,6 @@ class TutorReplies(dspy.Signature):
     reveal_response: str = dspy.OutputField()
 
 
-# Plain-code checks and flags
 ONES = ("zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen "
         "fifteen sixteen seventeen eighteen nineteen").split()
 TENS = "_ _ twenty thirty forty fifty sixty seventy eighty ninety".split()
@@ -257,12 +242,12 @@ def check(g):
         return "speaker label in reply"
     if says_answer(guide, answer, question):
         return "answer in guide"
-    style, digits = g["reveal_style"], has_number(reveal, answer)
-    if style == "final_answer" and not digits:
+    style, has_digits = g["reveal_style"], has_number(reveal, answer)
+    if style == "final_answer" and not has_digits:
         return "final_answer without the answer"
     if style == "leading_question" and not (mentions(reveal, answer) and reveal.rstrip().endswith("?")):
         return "leading_question without the answer"
-    if style in ("answer_other_form", "key_result") and digits and not has_number(question, answer):
+    if style in ("answer_other_form", "key_result") and has_digits and not has_number(question, answer):
         return f"{style} states the answer as digits"
     if style == "key_result" and not new_numbers(reveal, g):
         return "key_result without a new result"
@@ -288,7 +273,6 @@ def flags(text, g):
     }
 
 
-# Spend tracking
 _spend, _lock = Counter(), threading.Lock()
 
 
@@ -344,7 +328,6 @@ def interleave(items, key):
     return [g[i] for i in range(rounds) for g in groups.values() if i < len(g)]
 
 
-# Contexts
 def problem_key(question):
     return norm(question)[:60]
 
@@ -455,7 +438,6 @@ def gsm8k_contexts(problems, generators, args):
     return out, failed
 
 
-# Replies and verification
 def draw_styles(cid):
     """Styles, lengths and endings depend on the context only, so a larger run keeps earlier rows."""
     rng = random.Random(f"{SEED}-{cid}-styles")

@@ -1,9 +1,3 @@
-"""Optimise the judge prompt with GEPA. Defaults are tiny (about one iteration).
-
-  uv run optimize.py
-  uv run optimize.py --val-limit 74 --iterations 5 --reflection-model gemini/gemini-3.5-flash
-"""
-
 import argparse
 from pathlib import Path
 

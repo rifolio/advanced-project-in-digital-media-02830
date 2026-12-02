@@ -1,12 +1,3 @@
-"""Turn GSM8K word problems into labelled tutor replies: data/gsm8k.jsonl and data/kev/.
-
-An LLM writes a short chat where the student goes wrong, then one tutor reply that gives
-the answer away ("yes") and one that only guides ("no"). Problems that also appear in
-MRBench are dropped, and plain-code checks plus a judge filter the rest.
-
-  uv run build_gsm8k_data.py --limit 200
-"""
-
 import argparse
 import json
 import random
@@ -192,9 +183,7 @@ def generate(problems, generators, threads):
 
 
 def end_on_student(g):
-    """Cut the conversation after the student's last turn. Gemini often writes an
-    exchange as student + tutor and stops there, so the next message would be a
-    second tutor turn in a row. Turns can span several lines."""
+    """Cut after the student's last turn; Gemini often ends on a tutor turn, giving two in a row."""
     lines = g["student_turns"].split(" \n ")
     student = [i for i, line in enumerate(lines) if line.lstrip().startswith("Student:")]
     if not student:
@@ -241,8 +230,7 @@ def first_words(text):
 
 
 def print_cues(rows):
-    """Print cues that predict the label without understanding it. On MRBench
-    test the 'no if it ends with ?' rule scores 0.60 balanced accuracy."""
+    """Print cues that predict the label without understanding it."""
     yes = [r["response"] for r in rows if r["label"] == "yes"]
     no = [r["response"] for r in rows if r["label"] == "no"]
     if not yes or not no:

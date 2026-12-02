@@ -1,15 +1,10 @@
-"""Optimise Jev's TypeSafe instructions with GEPA.
-
-  uv run optimize_jev.py --val-limit 20 --iterations 1 --out runs/jev-gepa
-"""
-
 import argparse
 from pathlib import Path
 
 import dspy
 
 import config
-from judge import JevJudge, load, make_judge
+from judge import load, make_judge
 
 MINIBATCH = 3
 
@@ -46,8 +41,6 @@ def main():
     args = parser.parse_args()
 
     judge = make_judge("jev")
-    if not isinstance(judge, JevJudge):
-        raise SystemExit("The jev registry entry did not create a JevJudge")
     train = load("train", args.train_limit)
     val = load("val", args.val_limit)
     budget = len(val) + args.iterations * (2 * MINIBATCH + len(val))

@@ -1,11 +1,5 @@
-"""Plot the Kev fine-tune: training step time, gradient norms and the eval against the
-baseline Kev model. Writes training_vs_baseline.png next to this file.
-
-  uv run kev-4b-finetune/plot_results.py
-"""
-
-import json
 import csv
+import json
 from pathlib import Path
 
 import matplotlib.pyplot as plt
@@ -33,15 +27,6 @@ def rolling_median(values: list[float], window: int = 31) -> np.ndarray:
             for index in range(len(values))
         ]
     )
-
-
-def rolling_mean(values: list[float], window: int = 11) -> np.ndarray:
-    result = np.empty(len(values))
-    for index in range(len(values)):
-        start = max(0, index - window // 2)
-        end = min(len(values), index + window // 2 + 1)
-        result[index] = np.mean(values[start:end])
-    return result
 
 
 def ema(values: np.ndarray, alpha: float = 0.2) -> np.ndarray:
@@ -79,7 +64,6 @@ def plot_loss() -> None:
 
     fig, axis = plt.subplots(figsize=(6.4, 3.6))
 
-    # Raw logged batch loss (subtle background trace)
     axis.plot(
         steps,
         values,
@@ -90,7 +74,6 @@ def plot_loss() -> None:
         zorder=1,
     )
 
-    # Smooth continuous EMA curve
     axis.plot(
         steps,
         smooth,
@@ -100,7 +83,10 @@ def plot_loss() -> None:
         zorder=3,
     )
 
-    # Mark epoch transition cleanly
+    # start just below 0 so the loss line does not sit on the axis
+    axis.set_xlim(0, steps[-1] * 1.02)
+    axis.set_ylim(-0.012, max(values) * 1.06)
+
     if 1 in epoch_starts:
         boundary = epoch_starts[1]
         axis.axvline(
@@ -131,12 +117,9 @@ def plot_loss() -> None:
             color="#475569",
         )
 
-    # Clean spines and padding so y=0 doesn't sit on the axis line
     axis.spines["top"].set_visible(False)
     axis.spines["right"].set_visible(False)
     axis.grid(axis="y", linestyle=":", alpha=0.4)
-    axis.set_xlim(0, steps[-1] * 1.02)
-    axis.set_ylim(-0.012, max(values) * 1.06)
 
     axis.set_title("Kev 4B fine-tuning loss (synthetic v1)", fontweight="bold", pad=10)
     axis.set_xlabel("Optimizer step")
@@ -147,6 +130,8 @@ def plot_loss() -> None:
     fig.savefig(LOSS_OUTPUT, dpi=300, bbox_inches="tight")
     plt.close(fig)
     print(f"Saved {LOSS_OUTPUT}")
+
+
 def main() -> None:
     plot_loss()
     training = load_json(TRAINING)
