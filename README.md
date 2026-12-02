@@ -38,7 +38,7 @@ It prints accuracy, precision, recall, F1 and latency for each judge.
 | `build_gsm8k_data.py` | first training set, made from GSM8K (`data/gsm8k.jsonl`, `data/kev/`) |
 | `build_reveal_v2.py` | second training set, made from MathDial and GSM8K (`data/reveal_v2.jsonl`) |
 | `shortcut_audit.py` | checks if a dataset can be solved with simple tricks, like spotting the answer number |
-| `embed_audit.py`, `embed_audit.ipynb` | checks if text embeddings separate the labels or the model that wrote the reply |
+| `embed_audit.py` | checks if text embeddings separate the labels or the model that wrote the reply |
 | `label_sample.py` | hand-label a random sample and compare with the automatic labels |
 | `data/` | all datasets used in the report |
 | `results/` | the prompts we chose and the raw benchmark results |
