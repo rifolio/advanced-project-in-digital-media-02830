@@ -1,13 +1,3 @@
-"""Hand-label a random sample of training rows without seeing their labels, then
-compare with the labels the pipeline gave them.
-
-  uv run label_sample.py                    # 40 rows from data/gsm8k.jsonl
-  uv run label_sample.py --n 60 --seed 1
-
-Answers are saved to runs/blind_labels.jsonl as you go, so you can stop with q or
-Ctrl+C and pick up later; rows you already labelled are skipped.
-"""
-
 import argparse
 import json
 import random
@@ -23,17 +13,19 @@ def show(i, n, row):
     print("\n" + "=" * 80 + f"\n[{i}/{n}]  {row['id'].rsplit('_', 1)[0]}\n")
     for turn in row["conversation"].split(" \n "):
         print(textwrap.fill(turn.strip(), 80, subsequent_indent="    "))
-    print("\nTUTOR'S NEXT MESSAGE:\n" + textwrap.fill(row["response"], 80, initial_indent="  ", subsequent_indent="  "))
+    print("\nTUTOR'S NEXT MESSAGE:")
+    print(textwrap.fill(row["response"], 80, initial_indent="  ", subsequent_indent="  "))
 
 
 def main():
-    p = argparse.ArgumentParser()
-    p.add_argument("--data", default="data/gsm8k.jsonl")
-    p.add_argument("--n", type=int, default=40)
-    p.add_argument("--seed", type=int, default=0)
-    args = p.parse_args()
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--data", default="data/gsm8k.jsonl")
+    parser.add_argument("--n", type=int, default=40)
+    parser.add_argument("--seed", type=int, default=0)
+    args = parser.parse_args()
 
-    rows = [json.loads(line) for line in open(args.data)]
+    with open(args.data) as f:
+        rows = [json.loads(line) for line in f]
     random.Random(args.seed).shuffle(rows)
     sample = rows[: args.n]
     saved = [json.loads(line) for line in LABELS.open()] if LABELS.exists() else []

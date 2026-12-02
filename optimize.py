@@ -1,9 +1,3 @@
-"""Optimise the judge prompt with GEPA. Defaults are tiny (about one iteration).
-
-  uv run optimize.py
-  uv run optimize.py --val-limit 74 --iterations 5 --reflection-model gemini/gemini-3.5-flash
-"""
-
 import argparse
 from pathlib import Path
 
@@ -17,22 +11,22 @@ DEFAULT_NO_WEIGHT = 1.2
 
 
 def main():
-    p = argparse.ArgumentParser()
-    p.add_argument("--model", help=f"judge name or model string (default {config.JUDGE_MODEL})")
-    p.add_argument("--program", help="saved program.json to refine instead of starting from the baseline")
-    p.add_argument("--reflection-model", help=f"default {config.REFLECTION_MODEL}")
-    p.add_argument("--train-limit", type=int)
-    p.add_argument("--val-limit", type=int, default=20)
-    p.add_argument("--iterations", type=int, default=1)
-    p.add_argument("--threads", type=int, default=config.NUM_THREADS)
-    p.add_argument(
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--model", help=f"judge name or model string (default {config.JUDGE_MODEL})")
+    parser.add_argument("--program", help="saved program.json to refine instead of starting from the baseline")
+    parser.add_argument("--reflection-model", help=f"default {config.REFLECTION_MODEL}")
+    parser.add_argument("--train-limit", type=int)
+    parser.add_argument("--val-limit", type=int, default=20)
+    parser.add_argument("--iterations", type=int, default=1)
+    parser.add_argument("--threads", type=int, default=config.NUM_THREADS)
+    parser.add_argument(
         "--no-weight",
         type=float,
         default=DEFAULT_NO_WEIGHT,
-        help="score multiplier for correct non-reveal decisions (default 1.2)",
+        help="score multiplier for correct non-reveal decisions (default %(default)s)",
     )
-    p.add_argument("--out", default="runs/gepa")
-    args = p.parse_args()
+    parser.add_argument("--out", default="runs/gepa")
+    args = parser.parse_args()
 
     judge = make_judge(args.model, args.program)
     if isinstance(judge, (JevJudge, LayaJudge)):

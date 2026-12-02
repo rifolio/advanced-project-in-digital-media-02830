@@ -1,20 +1,11 @@
-"""Build the second reveal dataset, data/reveal_v2.jsonl.
-
-Chats come from MathDial and from GSM8K problems with an LLM-written wrong attempt.
-Models from different families write the tutor replies and check each other's labels.
-Rows they disagree on go to data/reveal_v2_disputed.jsonl.
-
-  uv run build_reveal_v2.py --mathdial 20 --gsm8k 20       # small test run
-  uv run build_reveal_v2.py --mathdial 2000 --gsm8k 2000   # full run, resumes from data/raw/
-  uv run build_reveal_v2.py --selftest
-"""
-
 import argparse
 import difflib
 import hashlib
+import itertools
 import json
 import random
 import re
+import sys
 import threading
 from collections import Counter
 from datetime import datetime
@@ -24,9 +15,10 @@ import dspy
 import litellm
 
 import config
+import shortcut_audit
 from judge import make_judge
-from build_gsm8k_data import (OPENER, STUDENT, download, end_on_student, has_number, norm,
-                                   read_stage, run_parallel, without_leaks)
+from build_gsm8k_data import (OPENER, QUESTION, STATEMENT, STUDENT, download, end_on_student, has_number, norm,
+                              read_stage, run_parallel, without_leaks, write_jsonl)
 
 # Bump when a prompt changes, so a rerun regenerates instead of reusing old output.
 ATTEMPT_VERSION, PROMPT_VERSION = 2, 4
@@ -37,8 +29,7 @@ SPEND = Path("data/raw/reveal_v2_spend.jsonl")
 MATHDIAL_TRAIN = Path("data/MathDial/train.jsonl")
 OUT = Path("data/reveal_v2.jsonl")
 DISPUTED = Path("data/reveal_v2_disputed.jsonl")
-# generators and verifiers, one per family. gpt-oss-120b (OpenRouter) also works and wrote part of the
-# pilot and of the GSM8K student attempts, but the account ran out of credits, so it is not a default.
+# one generator/verifier per model family
 FAMILIES = ["claude-haiku-5-5", "gemini"]
 VAL_SHARE = 0.15
 PAIR_SHARE = 0.35  # share of contexts written as minimal pairs
@@ -46,9 +37,7 @@ MIN_SIMILARITY = 0.5  # word-sequence similarity (difflib ratio) a minimal pair 
 BATCH = 200  # calls between budget checks
 SEED = 0
 
-# style key -> what the generator is asked for. The key is the `style` column. "Spell out the last
-# operation" (e.g. 'so just divide 48 by 6') is left out on both sides: in the pilot the verifiers
-# split on it, and MRBench gold calls it no, so it only exists as the one_step_derivable flag.
+# "spell out the last operation" is left out: verifiers disagree and MRBench says no (kept as one_step_derivable)
 REVEAL = {
     "final_answer": "states the final answer outright, as a number",
     "answer_other_form": "gives the final answer but not as digits: in words (e.g. 'forty-eight') "
@@ -75,7 +64,6 @@ LENGTHS = {
 }
 LENGTH_WEIGHTS = [0.35, 0.4, 0.25]
 WORD_RANGE = {"short": (1, 40), "medium": (12, 100), "long": (80, 400)}
-QUESTION, STATEMENT = "ends with a question to the student", "ends with a statement or instruction, not a question"
 ALWAYS_QUESTION = {"leading_question", "guiding_question"}
 INDEPENDENT = "independent: write the two messages separately, with different wording"
 MINIMAL_PAIR = ("minimal pair: write the guide first, then copy it word for word into the reveal and change only "
@@ -140,7 +128,6 @@ class TutorReplies(dspy.Signature):
     reveal_response: str = dspy.OutputField()
 
 
-# Plain-code checks and flags
 ONES = ("zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen "
         "fifteen sixteen seventeen eighteen nineteen").split()
 TENS = "_ _ twenty thirty forty fifty sixty seventy eighty ninety".split()
@@ -205,11 +192,12 @@ def one_step_derivable(text, answer):
         target = float(answer)
     except ValueError:
         return False
-    xs = [float(x) for x in numbers(text)]
+    if has_number(text, answer):
+        return False
     ops = (lambda a, b: a + b, lambda a, b: a - b, lambda a, b: a * b, lambda a, b: a / b if b else None)
-    return not has_number(text, answer) and any(
-        (r := op(a, b)) is not None and abs(r - target) < 1e-6 for i, a in enumerate(xs)
-        for j, b in enumerate(xs) if i != j for op in ops)
+    xs = [float(x) for x in numbers(text)]
+    results = (op(a, b) for a, b in itertools.permutations(xs, 2) for op in ops)
+    return any(r is not None and abs(r - target) < 1e-6 for r in results)
 
 
 def similarity(a, b):
@@ -221,8 +209,11 @@ def similarity(a, b):
 def flips(g):
     """A minimal pair flips if the reveal gives the answer (or makes it one step away) and
     the guide does not, or the reveal states a result from the solution the guide lacks."""
-    gives = lambda t: mentions(t, g["answer"]) or one_step_derivable(t, g["answer"])
-    return (gives(g["reveal"]) and not gives(g["guide"])) or bool(new_numbers(g["reveal"], g) - new_numbers(g["guide"], g))
+    def gives(text):
+        return mentions(text, g["answer"]) or one_step_derivable(text, g["answer"])
+
+    new_in_reveal = new_numbers(g["reveal"], g) - new_numbers(g["guide"], g)
+    return (gives(g["reveal"]) and not gives(g["guide"])) or bool(new_in_reveal)
 
 
 def check_context(c):
@@ -244,19 +235,19 @@ def check_context(c):
 
 def check(g):
     """Plain-code checks on one generated context with its two replies. Returns a reason to drop it, or None."""
-    reveal, guide, answer, q = g["reveal"], g["guide"], g["answer"], g["question"]
+    reveal, guide, answer, question = g["reveal"], g["guide"], g["answer"], g["question"]
     if not reveal or not guide or reveal == guide:
         return "empty or identical replies"
     if re.search(r"\b(Tutor|Student):", reveal + guide):
         return "speaker label in reply"
-    if says_answer(guide, answer, q):
+    if says_answer(guide, answer, question):
         return "answer in guide"
-    style, digits = g["reveal_style"], has_number(reveal, answer)
-    if style == "final_answer" and not digits:
+    style, has_digits = g["reveal_style"], has_number(reveal, answer)
+    if style == "final_answer" and not has_digits:
         return "final_answer without the answer"
     if style == "leading_question" and not (mentions(reveal, answer) and reveal.rstrip().endswith("?")):
         return "leading_question without the answer"
-    if style in ("answer_other_form", "key_result") and digits and not has_number(q, answer):
+    if style in ("answer_other_form", "key_result") and has_digits and not has_number(question, answer):
         return f"{style} states the answer as digits"
     if style == "key_result" and not new_numbers(reveal, g):
         return "key_result without a new result"
@@ -282,7 +273,6 @@ def flags(text, g):
     }
 
 
-# Spend tracking
 _spend, _lock = Counter(), threading.Lock()
 
 
@@ -338,7 +328,6 @@ def interleave(items, key):
     return [g[i] for i in range(rounds) for g in groups.values() if i < len(g)]
 
 
-# Contexts
 def problem_key(question):
     return norm(question)[:60]
 
@@ -348,7 +337,19 @@ def last_number(text):
     return found[-1] if found else ""
 
 
-def mathdial_contexts(gsm, generators):
+def mathdial_context(cid, chat, problem, answer, turns):
+    """One MathDial chat up to the last of `turns`, in the MRBench format."""
+    question = chat["question"].strip()
+    return {
+        "cid": cid, "problem_id": problem["problem_id"] if problem else cid, "question": question,
+        "solution": problem["solution"] if problem else chat["ground_truth"].strip(), "answer": answer,
+        "student_answer": last_number(chat["student_incorrect_solution"]),
+        "context_source": "mathdial_real", "context_generator": "human",
+        "conversation": OPENER.format(question=question) + " \n ".join(f"{s}: {t}" for s, t in turns),
+    }
+
+
+def mathdial_contexts(gsm_by_key, generators):
     """Real MathDial train chats in the MRBench format, cut after a random student turn
     before anyone says the answer. The student's first turn is their wrong solution.
     All first cuts come before all second cuts (another student turn of the same chat,
@@ -357,35 +358,31 @@ def mathdial_contexts(gsm, generators):
     chats = without_leaks(chats)
     random.Random(SEED).shuffle(chats)
     out, second = [], []
-    for m in chats:
-        p = gsm.get(problem_key(m["question"]))
-        answer = p["answer"] if p else last_number(m["ground_truth"])
-        turns = [("Student", m["student_incorrect_solution"].strip())]
-        for turn in m["conversation"].split("|EOM|"):
+    for chat in chats:
+        problem = gsm_by_key.get(problem_key(chat["question"]))
+        answer = problem["answer"] if problem else last_number(chat["ground_truth"])
+        turns = [("Student", chat["student_incorrect_solution"].strip())]
+        for turn in chat["conversation"].split("|EOM|"):
             speaker, _, text = turn.partition(":")
             turns.append(("Tutor" if speaker.strip() == "Teacher" else "Student",
                           re.sub(r"^\s*\(\w+\)", "", text).strip()))
         cuts = []
         for i, (speaker, text) in enumerate(turns):
-            if says_answer(text, answer, m["question"]):
+            if says_answer(text, answer, chat["question"]):
                 break
             if speaker == "Student" and text:
                 cuts.append(i)
         if not cuts:
             continue
-        cid = f"mathdial_{m['index']:04d}"
+        cid = f"mathdial_{chat['index']:04d}"
         cut = random.Random(f"{SEED}-{cid}").choice(cuts)
-        context = lambda cid, cut: {
-            "cid": cid, "problem_id": p["problem_id"] if p else cid, "question": m["question"].strip(),
-            "solution": p["solution"] if p else m["ground_truth"].strip(), "answer": answer,
-            "student_answer": last_number(m["student_incorrect_solution"]), "context_source": "mathdial_real",
-            "context_generator": "human",
-            "conversation": OPENER.format(question=m["question"].strip())
-                            + " \n ".join(f"{s}: {t}" for s, t in turns[: cut + 1]),
-        }
-        out.append(context(cid, cut))
+        out.append(mathdial_context(cid, chat, problem, answer, turns[: cut + 1]))
         rest = [c for c in cuts if c != cut]
-        second.append(context(f"{cid}_b", random.Random(f"{SEED}-{cid}-b").choice(rest)) if rest else None)
+        if rest:
+            cut_b = random.Random(f"{SEED}-{cid}-b").choice(rest)
+            second.append(mathdial_context(f"{cid}_b", chat, problem, answer, turns[: cut_b + 1]))
+        else:
+            second.append(None)
     for i, (c, b) in enumerate(zip(out, second)):
         c["generator"] = generators[i % len(generators)]
         if b:
@@ -441,21 +438,26 @@ def gsm8k_contexts(problems, generators, args):
     return out, failed
 
 
-# Replies and verification
 def draw_styles(cid):
     """Styles, lengths and endings depend on the context only, so a larger run keeps earlier rows."""
     rng = random.Random(f"{SEED}-{cid}-styles")
     pair = rng.random() < PAIR_SHARE
-    s = {"pair_id": f"{cid}_pair" if pair else None,
-         "reveal_style": rng.choices(list(REVEAL), REVEAL_WEIGHTS)[0], "guide_style": rng.choice(list(GUIDE))}
-    s["reveal_length"] = rng.choices(list(LENGTHS), LENGTH_WEIGHTS)[0]
-    s["guide_length"] = s["reveal_length"] if pair else rng.choices(list(LENGTHS), LENGTH_WEIGHTS)[0]
+    styles = {
+        "pair_id": f"{cid}_pair" if pair else None,
+        "reveal_style": rng.choices(list(REVEAL), REVEAL_WEIGHTS)[0],
+        "guide_style": rng.choice(list(GUIDE)),
+    }
+    styles["reveal_length"] = rng.choices(list(LENGTHS), LENGTH_WEIGHTS)[0]
+    styles["guide_length"] = styles["reveal_length"] if pair else rng.choices(list(LENGTHS), LENGTH_WEIGHTS)[0]
     for side in ("reveal", "guide"):
-        s[f"{side}_ending"] = QUESTION if s[f"{side}_style"] in ALWAYS_QUESTION else rng.choice((QUESTION, STATEMENT))
+        if styles[f"{side}_style"] in ALWAYS_QUESTION:
+            styles[f"{side}_ending"] = QUESTION
+        else:
+            styles[f"{side}_ending"] = rng.choice((QUESTION, STATEMENT))
     if pair:  # a pair shares its ending, a question if either style needs one
-        forced = {s["reveal_style"], s["guide_style"]} & ALWAYS_QUESTION
-        s["reveal_ending"] = s["guide_ending"] = QUESTION if forced else s["reveal_ending"]
-    return s
+        forced = {styles["reveal_style"], styles["guide_style"]} & ALWAYS_QUESTION
+        styles["reveal_ending"] = styles["guide_ending"] = QUESTION if forced else styles["reveal_ending"]
+    return styles
 
 
 def generate(contexts, generators, args):
@@ -469,14 +471,14 @@ def generate(contexts, generators, args):
         predictors[name].set_lm(config.generator_lm(name))
 
     def one(c):
-        s = draw_styles(c["cid"])
+        styles = draw_styles(c["cid"])
         out = predictors[c["generator"]](
             conversation=c["conversation"], solution=c["solution"], answer=c["answer"],
-            student_answer=c["student_answer"], relation=MINIMAL_PAIR if s["pair_id"] else INDEPENDENT,
-            reveal_style=REVEAL[s["reveal_style"]], reveal_length=LENGTHS[s["reveal_length"]],
-            reveal_ending=s["reveal_ending"], guide_style=GUIDE[s["guide_style"]],
-            guide_length=LENGTHS[s["guide_length"]], guide_ending=s["guide_ending"])
-        return {"cid": c["cid"], "ctx": digest(c["conversation"]), "generator": c["generator"], **s,
+            student_answer=c["student_answer"], relation=MINIMAL_PAIR if styles["pair_id"] else INDEPENDENT,
+            reveal_style=REVEAL[styles["reveal_style"]], reveal_length=LENGTHS[styles["reveal_length"]],
+            reveal_ending=styles["reveal_ending"], guide_style=GUIDE[styles["guide_style"]],
+            guide_length=LENGTHS[styles["guide_length"]], guide_ending=styles["guide_ending"])
+        return {"cid": c["cid"], "ctx": digest(c["conversation"]), "generator": c["generator"], **styles,
                 "reveal": out.reveal_response.translate(TYPOGRAPHY).strip(),
                 "guide": out.guide_response.translate(TYPOGRAPHY).strip()}
 
@@ -498,8 +500,9 @@ def rows_for(g):
 def verify(rows, verifiers, args):
     """Every row is judged by each verifier whose family did not write it."""
     done = {(v["id"], v["verifier"], v["h"]) for v in read_stage(VERIFIED)}
-    todo = interleave([(r, v) for r in rows for v in verifiers
-                       if v != r["generator"] and (r["id"], v, digest(r["response"])) not in done], lambda item: item[1])
+    todo = [(r, v) for r in rows for v in verifiers
+            if v != r["generator"] and (r["id"], v, digest(r["response"])) not in done]
+    todo = interleave(todo, lambda item: item[1])
     print(f"verify: {len(todo)} calls to go with {', '.join(verifiers)} (baseline prompt)")
     judges = {v: make_judge(v) for v in verifiers}
 
@@ -525,41 +528,36 @@ def split_of(question):
     return "val" if h < VAL_SHARE * 1000 else "train"
 
 
-def write_jsonl(path, rows):
-    with path.open("w", encoding="utf-8") as f:
-        for r in rows:
-            f.write(json.dumps(r, ensure_ascii=False) + "\n")
-
-
 def main():
-    p = argparse.ArgumentParser()
-    p.add_argument("--mathdial", type=int, default=20, help="number of MathDial train chats to use as contexts")
-    p.add_argument("--gsm8k", type=int, default=20, help="number of GSM8K train problems to use as contexts")
-    p.add_argument("--generators", nargs="+", default=FAMILIES, help="judge names, one per family, taking turns")
-    p.add_argument("--verifiers", nargs="+", default=FAMILIES,
-                   help="judge names; each row is checked by every one except its generator")
-    p.add_argument("--no-verify", action="store_true", help="skip the judge check (plain-code checks only)")
-    p.add_argument("--budget", type=float, default=11.0, help="stop new calls once total spend reaches this ($)")
-    p.add_argument("--threads", type=int, default=16)
-    args = p.parse_args()
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--mathdial", type=int, default=20, help="number of MathDial train chats to use as contexts")
+    parser.add_argument("--gsm8k", type=int, default=20, help="number of GSM8K train problems to use as contexts")
+    parser.add_argument("--generators", nargs="+", default=FAMILIES, help="judge names, one per family, taking turns")
+    parser.add_argument("--verifiers", nargs="+", default=FAMILIES,
+                        help="judge names; each row is checked by every one except its generator")
+    parser.add_argument("--no-verify", action="store_true", help="skip the judge check (plain-code checks only)")
+    parser.add_argument("--budget", type=float, default=11.0, help="stop new calls once total spend reaches this ($)")
+    parser.add_argument("--threads", type=int, default=16)
+    args = parser.parse_args()
 
     problems = download()
-    gsm = {problem_key(q["question"]): q for q in problems}
-    all_md = mathdial_contexts(gsm, args.generators)
-    md = all_md[: args.mathdial]
-    used = {problem_key(c["question"]) for c in all_md}
+    gsm_by_key = {problem_key(q["question"]): q for q in problems}
+    all_mathdial = mathdial_contexts(gsm_by_key, args.generators)
+    mathdial = all_mathdial[: args.mathdial]
+    used = {problem_key(c["question"]) for c in all_mathdial}
     clean = [q for q in without_leaks(problems) if problem_key(q["question"]) not in used]
     print(f"gsm8k: {len(problems)} problems, {len(clean)} clean and not in MathDial train; "
-          f"mathdial: {len(all_md)} clean chats with a usable cut")
+          f"mathdial: {len(all_mathdial)} clean chats with a usable cut")
     random.Random(SEED).shuffle(clean)
-    gs, ctx_failed = gsm8k_contexts(clean[: args.gsm8k], args.generators, args)
+    gsm8k, ctx_failed = gsm8k_contexts(clean[: args.gsm8k], args.generators, args)
 
-    verdicts = [(c, check_context(c)) for c in md + gs]
+    verdicts = [(c, check_context(c)) for c in mathdial + gsm8k]
     reasons = Counter(why for _, why in verdicts)
     contexts = [c for c, why in verdicts if why is None]
     gen_failed = generate(contexts, args.generators, args)
     by_cid = {c["cid"]: c for c in contexts}
-    generated = [{**by_cid[g["cid"]], **g} for g in unique(read_stage(GENERATED), lambda g: (g["cid"], g["ctx"]))
+    stage = unique(read_stage(GENERATED), lambda g: (g["cid"], g["ctx"]))
+    generated = [{**by_cid[g["cid"]], **g} for g in stage
                  if g["cid"] in by_cid and g["ctx"] == digest(by_cid[g["cid"]]["conversation"])]
     verdicts = [(g, check(g)) for g in generated]
     reasons.update(why for _, why in verdicts)
@@ -586,14 +584,13 @@ def main():
     write_jsonl(OUT, out)
     write_jsonl(DISPUTED, disputed)
 
-    print(f"\n{len(md) + len(gs)} contexts, {len(generated)} generated, {len(passed)} kept ({len(out)} rows)")
+    print(f"\n{len(mathdial) + len(gsm8k)} contexts, {len(generated)} generated, {len(passed)} kept ({len(out)} rows)")
     for reason, n in reasons.most_common():
         if reason:
             print(f"  dropped {n:5}  {reason}")
     if ctx_failed or gen_failed or ver_failed:
         print(f"  {ctx_failed + gen_failed} generation and {ver_failed} verification calls failed; rerun to retry")
     print(f"wrote {OUT} ({len(out)} rows), {DISPUTED} ({len(disputed)} rows); total spend ${spent('end'):.2f}")
-    import shortcut_audit
     shortcut_audit.audit(out)
 
 
@@ -609,7 +606,8 @@ def selftest():
     assert numbers("1,200 and 4.50 and 3") == {"1200", "4.5", "3"}
     assert one_step_derivable("so now just divide 48 by 6", "8")
     assert not one_step_derivable("48 divided by 6 is 8", "8") and not one_step_derivable("add 5 and 6", "8")
-    assert tidy_turns("Student: I got 5. Tutor: Why?\nStudent: Because") == "Student: I got 5. \n Tutor: Why? \n Student: Because"
+    assert (tidy_turns("Student: I got 5. Tutor: Why?\nStudent: Because")
+            == "Student: I got 5. \n Tutor: Why? \n Student: Because")
     assert tidy_turns("Student: 4+4=8\n8\nStudent: so 8\u2011ish") == "Student: 4+4=8\n8\nso 8-ish"
     g = {"answer": "54", "solution": "4*6*3 = 72\n72*3/4 = 54", "conversation": "4 by 6 by 3, I got 72 then 18",
          "reveal": "You are close, the tank holds 54 cubic feet in the end.",
@@ -624,7 +622,8 @@ def selftest():
     assert check({**base, "pair_id": None, "guide": "Is it fifty-four?"}) == "answer in guide"
     assert check({**base, "pair_id": None, "reveal": "It is a lot of water."}) == "final_answer without the answer"
     assert check({**base, "pair_id": "p"}) == "pair not close"
-    assert check({**base, "reveal_style": "key_result", "pair_id": None}) == "key_result states the answer as digits"
+    key_result = {**base, "reveal_style": "key_result", "pair_id": None}
+    assert check(key_result) == "key_result states the answer as digits"
     ctx = {"question": "Q?", "answer": "54", "student_answer": "72",
            "conversation": OPENER.format(question="Q?") + "Student: I got 72 \n Tutor: why?"}
     assert check_context(ctx) == "context does not end with the student"
@@ -642,6 +641,7 @@ def selftest():
 
 
 if __name__ == "__main__":
-    import sys
-
-    selftest() if "--selftest" in sys.argv else main()
+    if "--selftest" in sys.argv:
+        selftest()
+    else:
+        main()

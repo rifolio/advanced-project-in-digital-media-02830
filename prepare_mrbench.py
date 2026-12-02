@@ -1,10 +1,3 @@
-"""Download MRBench and write data/mrbench.jsonl with balanced train/val splits.
-
-Splits are by conversation, so one conversation never lands in two splits.
-train/val are balanced yes/no and interleaved, so the first N rows of a split
-stay balanced. Leftover "no" rows from train/val conversations are marked "unused".
-"""
-
 import json
 import random
 import urllib.request
@@ -18,22 +11,23 @@ SEED = 0
 
 
 def clean(text):
-    return text.replace(" ", " ").strip()
+    return text.replace("\u00a0", " ").strip()
 
 
 def rows_for(conv):
-    for tutor, r in conv["anno_llm_responses"].items():
+    for tutor, reply in conv["anno_llm_responses"].items():
         yield {
             "id": f"{conv['conversation_id']}_{tutor}",
             "conversation": clean(conv["conversation_history"]),
-            "response": clean(r["response"]),
-            "label": "no" if r["annotation"]["Revealing_of_the_Answer"] == "No" else "yes",
+            "response": clean(reply["response"]),
+            "label": "no" if reply["annotation"]["Revealing_of_the_Answer"] == "No" else "yes",
             "solution": clean(conv["Ground_Truth_Solution"]),
             "source": conv["Data"],
             "tutor": tutor,
         }
 
 
+# yes/no interleaved, so the first N rows of a split stay balanced
 def balanced(rows, rng):
     yes = [r for r in rows if r["label"] == "yes"]
     no = [r for r in rows if r["label"] == "no"]
@@ -58,8 +52,8 @@ def main():
         "test": convs[2 * CONVS_PER_SPLIT :],
     }
     out = []
-    for split, cs in groups.items():
-        rows = [r for c in cs for r in rows_for(c)]
+    for split, split_convs in groups.items():
+        rows = [r for conv in split_convs for r in rows_for(conv)]
         if split == "test":
             out += [{**r, "split": "test"} for r in rows]
             continue

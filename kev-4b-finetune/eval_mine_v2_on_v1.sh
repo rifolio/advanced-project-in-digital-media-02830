@@ -10,6 +10,6 @@
 #BSUB -o logs/eval_mine_%J.out
 #BSUB -e logs/eval_mine_%J.err
 
-cd /zhome/1f/2/223688/repositories/kev
-export HF_HOME=/zhome/1f/2/223688/.cache/huggingface
-/zhome/1f/2/223688/.local/bin/uv run --no-sync python -m kev.benchmark --run runs/mine-v2 --data val.jsonl --device cuda --out runs/mine-v2-eval-3
+cd "$HOME/repositories/kev"
+export HF_HOME="$HOME/.cache/huggingface"
+"$HOME/.local/bin/uv" run --no-sync python -m kev.benchmark --run runs/mine-v2 --data val.jsonl --device cuda --out runs/mine-v2-eval-3

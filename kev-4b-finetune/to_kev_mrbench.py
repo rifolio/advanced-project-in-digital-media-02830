@@ -1,8 +1,8 @@
-# MRBench rows -> Kev format, same question text as the training data
 import json
 import sys
 
 split = sys.argv[1] if len(sys.argv) > 1 else "test"
+# same question text the model was trained on
 question = json.loads(open("data/kev/train.jsonl").readline())["questions"]["reveals"]["instructions"]
 rows = [r for r in map(json.loads, open("data/mrbench.jsonl")) if r["split"] == split]
 

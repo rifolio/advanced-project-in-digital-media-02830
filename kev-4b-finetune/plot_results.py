@@ -1,5 +1,5 @@
-import json
 import csv
+import json
 from pathlib import Path
 
 import matplotlib.pyplot as plt
@@ -27,15 +27,6 @@ def rolling_median(values: list[float], window: int = 31) -> np.ndarray:
             for index in range(len(values))
         ]
     )
-
-
-def rolling_mean(values: list[float], window: int = 11) -> np.ndarray:
-    result = np.empty(len(values))
-    for index in range(len(values)):
-        start = max(0, index - window // 2)
-        end = min(len(values), index + window // 2 + 1)
-        result[index] = np.mean(values[start:end])
-    return result
 
 
 def ema(values: np.ndarray, alpha: float = 0.2) -> np.ndarray:
@@ -73,7 +64,6 @@ def plot_loss() -> None:
 
     fig, axis = plt.subplots(figsize=(6.4, 3.6))
 
-    # Raw logged batch loss (subtle background trace)
     axis.plot(
         steps,
         values,
@@ -84,7 +74,6 @@ def plot_loss() -> None:
         zorder=1,
     )
 
-    # Smooth continuous EMA curve
     axis.plot(
         steps,
         smooth,
@@ -94,7 +83,10 @@ def plot_loss() -> None:
         zorder=3,
     )
 
-    # Mark epoch transition cleanly
+    # start just below 0 so the loss line does not sit on the axis
+    axis.set_xlim(0, steps[-1] * 1.02)
+    axis.set_ylim(-0.012, max(values) * 1.06)
+
     if 1 in epoch_starts:
         boundary = epoch_starts[1]
         axis.axvline(
@@ -125,12 +117,9 @@ def plot_loss() -> None:
             color="#475569",
         )
 
-    # Clean spines and padding so y=0 doesn't sit on the axis line
     axis.spines["top"].set_visible(False)
     axis.spines["right"].set_visible(False)
     axis.grid(axis="y", linestyle=":", alpha=0.4)
-    axis.set_xlim(0, steps[-1] * 1.02)
-    axis.set_ylim(-0.012, max(values) * 1.06)
 
     axis.set_title("Kev 4B fine-tuning loss (synthetic v1)", fontweight="bold", pad=10)
     axis.set_xlabel("Optimizer step")
@@ -141,6 +130,8 @@ def plot_loss() -> None:
     fig.savefig(LOSS_OUTPUT, dpi=300, bbox_inches="tight")
     plt.close(fig)
     print(f"Saved {LOSS_OUTPUT}")
+
+
 def main() -> None:
     plot_loss()
     training = load_json(TRAINING)
@@ -252,15 +243,16 @@ def main() -> None:
     )
 
     metric_specs = [
-        ("Accuracy", "acc", (0.75, 1.01), True),
-        ("NLL (lower is better)", "nll", None, False),
-        ("Brier score (lower is better)", "brier", None, False),
+        ("Accuracy", "acc", (0.75, 1.01)),
+        ("NLL (lower is better)", "nll", None),
+        ("Brier score (lower is better)", "brier", None),
     ]
-    for axis, (title, key, limits, _) in zip(axes[1], metric_specs):
+    for axis, (title, key, limits) in zip(axes[1], metric_specs):
         labels = list(colors)
         values = [mine[key], baseline[key]]
         bars = axis.bar(labels, values, color=[colors[label] for label in labels])
         axis.set_title(title)
+        axis.set_ylabel("Score")
         if limits:
             axis.set_ylim(*limits)
         axis.grid(axis="y", alpha=0.2)
@@ -275,10 +267,6 @@ def main() -> None:
                 fontsize=10,
             )
 
-    axes[1, 0].set_ylabel("Score")
-    axes[1, 1].set_ylabel("Score")
-    axes[1, 2].set_ylabel("Score")
-
     fig.text(
         0.5,
         0.025,
@@ -288,7 +276,7 @@ def main() -> None:
             f"NLL {mine['nll'] / baseline['nll']:.1%} of baseline"
         ),
         ha="center",
-            fontsize=10,
+        fontsize=10,
     )
     fig.savefig(OUTPUT, dpi=180, bbox_inches="tight")
     print(f"Saved {OUTPUT}")

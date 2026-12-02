@@ -1,5 +1,3 @@
-"""Single place where models are chosen. Override with env vars (.env) or CLI flags."""
-
 import os
 
 import dspy
@@ -46,8 +44,6 @@ JUDGES = {
     "claude": {"model": "anthropic/claude-sonnet-5-5"},
     "claude-haiku-5-5": {"model": "anthropic/claude-haiku-5-5"},
     "claude-sonnet-5-5": {"model": "anthropic/claude-sonnet-5-5"},
-    # e.g. openai/gpt-4o-mini (needs OPENAI_API_KEY)
-    # "chatgpt": {"model": os.getenv("OPENAI_MODEL"), "needs": "OPENAI_MODEL"},
 }
 
 # Text embedders for embed_audit.py (needs `uv sync --extra embed`). "litellm" ones need
@@ -88,8 +84,8 @@ def judge_lm(name=None):
     return dspy.LM(model, cache=CACHE, num_retries=NUM_RETRIES, **kwargs)
 
 
-def reflection_lm(model=None):
-    model, kwargs = resolve(model or REFLECTION_MODEL)
+def reflection_lm(name=None):
+    model, kwargs = resolve(name or REFLECTION_MODEL)
     return dspy.LM(model, cache=CACHE, num_retries=NUM_RETRIES, temperature=1.0, **kwargs)
 
 
